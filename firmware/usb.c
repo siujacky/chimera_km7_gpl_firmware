@@ -99,7 +99,7 @@ static const __code uint8_t k_dev_desc[18] = {
     8u,                       /* bMaxPacketSize0 = 8 */
     (uint8_t)(CHIMERA_VID & 0xFFu), (uint8_t)(CHIMERA_VID >> 8),
     (uint8_t)(CHIMERA_PID & 0xFFu), (uint8_t)(CHIMERA_PID >> 8),
-    0x52u, 0x02u,             /* bcdDevice 2.52 (Non-Destructive LED Spotlight & Webcam Mapper) */
+    0x53u, 0x02u,             /* bcdDevice 2.53 (Webcam-Calibrated Serpentine PCB LED Map in ROM) */
     1u, 2u, 3u,
     1u
 };

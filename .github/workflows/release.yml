@@ -80,7 +80,7 @@ jobs:
           body: |
             ## Zero-Install WebHID Deployment & Configuration (Nothing to Install!)
 
-            **`chimera_km7_webhid_studio.html`** is a **100% self-contained single-file WebHID app** with the verified 28 KiB GPLv3 `v2.5.2` (True-1000 Hz Eager Debounce + Browser Webcam & Non-Destructive Physical LED-to-Key Mapper + Per-Key Reactive Ripple/Heatmap RGB + Dual-Layer Programmable `Fn` Keymap + `1..20 ms` Adjustable Macro Speed + Hardened Password Lock) `SH68F903A` firmware embedded directly inside the HTML file (with WebCrypto SHA-256 verification).
+            **`chimera_km7_webhid_studio.html`** is a **100% self-contained single-file WebHID app** with the verified 28 KiB GPLv3 `v2.5.3` (True-1000 Hz Eager Debounce + Hardware-Calibrated 2-Row Serpentine PCB LED Map in ROM + Browser Webcam & Non-Destructive Physical LED-to-Key Mapper + Per-Key Reactive Ripple/Heatmap RGB + Dual-Layer Programmable `Fn` Keymap + `1..20 ms` Adjustable Macro Speed + Hardened Password Lock) `SH68F903A` firmware embedded directly inside the HTML file (with WebCrypto SHA-256 verification).
 
             ### Quick Start — Windows & macOS (Zero Software / Zero Drivers)
             1. Download **[`chimera_km7_webhid_studio.html`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/chimera_km7_webhid_studio.html)** below *(just that 1 file!)* and double-click it to open in **Google Chrome** or **Microsoft Edge** (`89+`).
@@ -88,7 +88,7 @@ jobs:
             2. **To Deploy / Flash Firmware in Your Browser:**
                - Scroll to **Card 7 (Firmware Flasher & Backup Studio)**.
                - If your keyboard is still running factory OEM firmware or an earlier GPLv3 build, click **Enter ISP Mode (`0603:1020`)** *(or hold `Esc` while plugging in the USB cable — which also recovers & wipes any forgotten lock password)*.
-               - Click **1-Click Flash Built-In GPLv3 v2.5.2** and select **`0603:1020`** in the browser popup. The keyboard flashes, verifies, and reboots into `v2.5.2` in ~3 seconds!
+               - Click **1-Click Flash Built-In GPLv3 v2.5.3** and select **`0603:1020`** in the browser popup. The keyboard flashes, verifies, and reboots into `v2.5.3` in ~3 seconds!
             3. **To Configure Live Settings, Reactive RGB, Dual-Layer `Fn` Keymap, Macro Speed & Save to EEPROM:**
                - Click **Connect Keyboard (WebHID)** at the top left and select **`Chimera KM7 (3402:0301)`**.
                - Configure 24-zone RGB (including **Mode 6: Per-Key Reactive Ripple** & **Mode 7: Thermal Typing Heatmap**), **Card 3 & Card 6: Dual-Layer Base + Programmable `Fn` Keymap** (modifiers, chords & 16 multimedia keys), **Card 4: Keyboard Password Lock & Custom Lock Key**, **Card 5: 10-Slot `Fn + Key` Text Macros & Adjustable `1..20 ms` Typing Speed**, `1..1000 px` Smooth Mouse Keep-Awake & Boot Square Demo, Auto NumLock 3× Flash, Win-Lock, and WASD-Swap.

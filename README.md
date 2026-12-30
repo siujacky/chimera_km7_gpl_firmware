@@ -1,4 +1,4 @@
-# Chimera KM7 Open-Source GPLv3 Firmware (`v2.5.2` — True-1000 Hz, Webcam & Non-Destructive LED↔Key Mapper, Reactive RGB, Dual-Layer `Fn` & Adjustable Macro Speed), Full WebHID Studio & Flasher, CLI & Python UI
+# Chimera KM7 Open-Source GPLv3 Firmware (`v2.5.3` — True-1000 Hz, Hardware-Calibrated Serpentine PCB LED↔Key Map in ROM, Webcam Mapper, Reactive RGB & Dual-Layer `Fn`), Full WebHID Studio & Flasher, CLI & Python UI
 
 Clean-room **GNU GPLv3+** 8051 keyboard firmware (built with **SDCC**), interactive single-file **WebHID & visual configurator** ([readme.html](readme.html)), Linux HID CLI (`chimera-km7-ctl`), and zero-dependency **Windows / Linux Python GUI & CLI** (`gui/chimera_km7_ui.py`) for the **iBUYPOWER Chimera KM7** RGB keyboard (`USB VID:PID 3402:0301`, **Sino Wealth `SH68F903A` / `BYK903`** 1T 8051 MCU).
 
@@ -10,23 +10,23 @@ Engineering Handover, `SH68F903A` Silicon Reference & Lessons Learned: **[`HANDO
 You do **not** need to install SDCC, Python, drivers, or any flashing software to deploy and configure this firmware in **Google Chrome** or **Microsoft Edge** (`89+`):
 
 1. **Get the Single-File WebHID Studio (Choose Either):**
-   - **Download 1 File from GitHub Releases (Works Offline via `file://`):** Download **[`chimera_km7_webhid_studio.html`](https://github.com/siujacky/chimera_km7_gpl_firmware/releases/latest/download/chimera_km7_webhid_studio.html)** from the **[Latest Release](https://github.com/siujacky/chimera_km7_gpl_firmware/releases/latest)** and double-click it in Chrome or Edge. The verified 28 KiB `v2.5.1` firmware binary (`SHA-256` checked via WebCrypto) is **embedded directly inside that single `.html` file**!
+   - **Download 1 File from GitHub Releases (Works Offline via `file://`):** Download **[`chimera_km7_webhid_studio.html`](https://github.com/siujacky/chimera_km7_gpl_firmware/releases/latest/download/chimera_km7_webhid_studio.html)** from the **[Latest Release](https://github.com/siujacky/chimera_km7_gpl_firmware/releases/latest)** and double-click it in Chrome or Edge. The verified 28 KiB `v2.5.3` firmware binary (`SHA-256` checked via WebCrypto) is **embedded directly inside that single `.html` file**!
    - **Or Open Hosted GitHub Pages (HTTPS):** <https://siujacky.github.io/chimera_km7_gpl_firmware/> *(when GitHub Pages is enabled under Settings $\rightarrow$ Pages $\rightarrow$ GitHub Actions)*.
 2. **1-Click Browser Firmware Flash (Windows & macOS — Pure WebHID):**
    - Scroll to **Card 7 (Firmware Flasher & Backup Studio)** and click **Enter ISP Mode (`0603:1020`)** *(works from both stock OEM firmware and unlocked GPLv3 firmware, or hold `Esc` while plugging in USB — which also recovers & wipes any forgotten lock password)*.
-   - Click **1-Click Flash Built-In GPLv3 v2.5.1**, pick **`0603:1020`** in the browser chooser, and wait ~3 seconds as it flashes, verifies, and reboots into `v2.5.1`!
+   - Click **1-Click Flash Built-In GPLv3 v2.5.3**, pick **`0603:1020`** in the browser chooser, and wait ~3 seconds as it flashes, verifies, and reboots into `v2.5.3`!
    - *(Linux note: install [`udev/62-sinowealth-isp.rules`](udev/62-sinowealth-isp.rules) for rootless WebHID configuration of `3402:0301`. Because Linux `usbhid` skips endpointless `bNumEndpoints=0` HID bootloaders like `0603:1020`, Linux browser flashing uses `python3 gui/chimera_km7_ui.py --web` + [`sinowisp`](https://github.com/karstx/sinowisp), or flash once from any Windows/macOS Chrome/Edge browser.)*
 3. **Configure Every Setting Live & Save to EEPROM:**
    - Click **Connect Keyboard (WebHID)** (`3402:0301`) to control 24-zone RGB (including **Per-Key Reactive Ripple** & **Thermal Typing Heatmap**), **Card 3 & Card 6: Dual-Layer Base + Programmable `Fn` Keymap**, **Card 4: Keyboard Password Lock & Custom Lock Key**, **Card 5: 10-Slot `Fn + Key` Text Macro Studio & Adjustable `1..20 ms` Typing Speed**, `1..1000 px` Smooth Mouse Keep-Awake & Square Boot Demo, Auto NumLock 3× Flash, Win-Lock, and WASD-Swap—then press **`Fn + S`** (or click **Save EEPROM (`Fn+S`)**) to save permanently!
 
-## Key Features (`v2.5.2`)
+## Key Features (`v2.5.3`)
 
 - **Webcam & Interactive Physical LED (`Z00..Z23`) $\leftrightarrow$ Key Mapper + Non-Destructive 1-LED Spotlight (`0xA1`/`0xA4`/`0xA5`):**
   - Open **[readme.html](readme.html)** and click **`LED <-> Key Physical Map (Z00..Z23)`**:
     - **Inspect & Calibrate Modes:** Every keycap shows its assigned LED zone (`Z00..Z23`); clicking or physically pressing any key lights **ONLY its assigned LED** via a **non-destructive hardware spotlight overlay** (`SET_ZONE_FLUSH_SPOTLIGHT`, preserving your active RGB mode, 24-zone custom palette, and EEPROM dirty state!).
     - **Zero-Install Browser & CLI Webcam Auto-Calibrator (`~9s`):** Click **`3. Webcam Auto-Calibrate (~9s)`** directly inside [readme.html](readme.html) (or run `python3 tools/webcam_map_leds.py --save` with `ffmpeg` and zero `pip` packages!) to automatically capture dark-subtracted frames across `Z00..Z23`, resolve multi-LED parallel zones through a 4-corner perspective homography, generate an annotated LED hot-spot PNG (`build/webcam_led_map.png`), and save your calibrated map to `Sector 0x36 @ 0x6CA0`!
 - **Per-Key Reactive RGB Typing Effects (`Fn + 6` Ripple & `Fn + 7` Thermal Heatmap):**
-  - Driven by an exact 126-slot physical chassis coordinate lookup table (`k_slot_to_zone[126]` in `__code`) mapping non-linear PCB columns (`0..20`) to physical horizontal LED zones (`Z00..Z23`):
+  - Driven by the **hardware-calibrated 126-slot clockwise 2-row serpentine PCB lookup table (`k_slot_to_zone[126]` in `__code` ROM)** (`Z00..Z09` bottom right-to-left $\rightarrow$ `Z10..Z12` left U-turn at `CapsLk/Tab/Esc` $\rightarrow$ `Z13..Z21` top left-to-right $\rightarrow$ `Z22..Z23` right Numpad loop, with closed-loop `Z23 <-> Z00` wrap):
     - **Reactive Key Ripple (`RGB_MODE_RIPPLE = 6`, `Fn + 6`):** Up to 4 concurrent expanding color wavefronts radiate outward left & right from the exact key you strike.
     - **Thermal Typing Heatmap (`RGB_MODE_HEATMAP = 7`, `Fn + 7`):** Keys heat up dynamically (`Cold Dark Blue -> Cyan -> Green -> Yellow -> Red`) as you type and cool smoothly at `50 Hz`.
     - *Security Side-Channel Protection:* Keypress reactive telemetry is automatically suppressed while the keyboard is locked or recording passwords.

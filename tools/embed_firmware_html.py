@@ -31,9 +31,16 @@ def main():
     # Wrap base64 neatly at 100 chars per line (comma-separated JS array literal!)
     wrapped = ",\n".join(f'  "{b64[i:i+100]}"' for i in range(0, len(b64), 100))
 
+    root_dir = os.path.dirname(os.path.abspath(html_path))
+    proto_txt = open(os.path.join(root_dir, "firmware", "protocol.h"), "r", encoding="utf-8").read()
+    vmaj = re.search(r"#define\s+CHIMERA_FW_VER_MAJOR\s+(\d+)u?", proto_txt).group(1)
+    vmin = re.search(r"#define\s+CHIMERA_FW_VER_MINOR\s+(\d+)u?", proto_txt).group(1)
+    vpat = re.search(r"#define\s+CHIMERA_FW_VER_PATCH\s+(\d+)u?", proto_txt).group(1)
+    fw_ver = f"{vmaj}.{vmin}.{vpat}"
+
     replacement = (
         f"{BEGIN_MARK}\n"
-        f'const EMBEDDED_FW_VER = "2.5.2";\n'
+        f'const EMBEDDED_FW_VER = "{fw_ver}";\n'
         f'const EMBEDDED_FW_SHA256 = "{sha256}";\n'
         f"const EMBEDDED_FW_B64 = [\n{wrapped}\n].join(\"\");\n"
         f"{END_MARK}"
@@ -47,7 +54,6 @@ def main():
     new_html = pattern.sub(lambda _: replacement, html, count=1)
     open(html_path, "w", encoding="utf-8").write(new_html)
 
-    root_dir = os.path.dirname(os.path.abspath(html_path))
     rel_dir = os.path.join(root_dir, "releases")
     os.makedirs(rel_dir, exist_ok=True)
     shutil.copyfile(bin_path, os.path.join(rel_dir, "chimera_km7_gpl_isp.bin"))

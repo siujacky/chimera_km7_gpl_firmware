@@ -374,7 +374,7 @@ def main():
     print("[sim]   PASS: Wrong PIN kept keyboard LOCKED (1), and Numpad KP_1..KP_4 + KP_Enter UNLOCKED (0) top-row '1234'!")
 
     # Test 7: v2.5 Per-Key Reactive RGB Heatmap + Programmable Fn Layer (0xB1) + Macro Speed (0xD5)
-    print("[sim] Test 7: v2.5 Reactive Heatmap (Esc->Z00, Enter->Z14), Dual-Layer Fn (0xB1), & Macro Speed (0xD5)...")
+    print("[sim] Test 7: v2.5 Reactive Heatmap (Esc->Z12, Enter->Z04), Dual-Layer Fn (0xB1), & Macro Speed (0xD5)...")
     rgb_cfg_addr  = syms["_g_rgb_cfg"]
     rgb_key_addr  = syms["_rgb_notify_keypress"]
     rgb_ref_addr  = syms["_rgb_refresh_now"]
@@ -390,14 +390,14 @@ def main():
         "step 4000",
         "set memory sfr 0xa8 0x00",  # EA=0 for deterministic vector/function calls
         f"break 0x{trap_ret:04x}",
-        # 1. Switch RGB to RGB_MODE_HEATMAP (7), brightness 4, notify Esc (slot 8 -> Z00) & Enter (slot 23 -> Z14)
+        # 1. Switch RGB to RGB_MODE_HEATMAP (7), brightness 4, notify Esc (slot 8 -> Z12) & Enter (slot 23 -> Z04)
         f"set memory xram 0x{rgb_cfg_addr + 1:04x} 0x07 0x04",
         *call_bounded(rgb_key_addr, 8),
         *call_bounded(rgb_key_addr, 23),
         *call_bounded(rgb_ref_addr),
-        f"dump xram 0x{zone_g_addr + 0:04x} 0x{zone_g_addr + 0:04x}",
-        f"dump xram 0x{zone_g_addr + 5:04x} 0x{zone_g_addr + 5:04x}",
-        f"dump xram 0x{zone_g_addr + 14:04x} 0x{zone_g_addr + 14:04x}",
+        f"dump xram 0x{zone_g_addr + 12:04x} 0x{zone_g_addr + 12:04x}",
+        f"dump xram 0x{zone_g_addr + 7:04x} 0x{zone_g_addr + 7:04x}",
+        f"dump xram 0x{zone_g_addr + 4:04x} 0x{zone_g_addr + 4:04x}",
         # 2. Send CMD08_GPL_WRITE_KEY (0xB1) on Slot 11 ('H') with layer_mask=2 (KEY_LAYER_FN): LCTRL (0x01) + C (0x06)
         "set memory xram 0x1100 0x21 0x09 0x08 0x03 0x01 0x00 0x21 0x00",
         "set memory sfr 0x92 0x10",
@@ -441,23 +441,23 @@ def main():
         *call_bounded(rgb_key_addr, 8),
         *call_bounded(rgb_ref_addr),
         f"dump xram 0x{zone_g_addr + 19:04x} 0x{zone_g_addr + 19:04x}",
-        # 5. Non-destructive Spotlight (0xA1 flush_flag=2 on Z05) & Exit (flush_flag=3):
-        #    Must light ONLY Z05=255 (Z00=0) WITHOUT altering g_rgb_cfg.mode(7), g_custom_g[5], or g_nvm_dirty!
+        # 5. Non-destructive Spotlight (0xA1 flush_flag=2 on Z07) & Exit (flush_flag=3):
+        #    Must light ONLY Z07=255 (Z12=0) WITHOUT altering g_rgb_cfg.mode(7), g_custom_g[7], or g_nvm_dirty!
         f"set memory iram 0x{nvm_dirty_ram:02x} 0x00",
-        f"set memory xram 0x{custom_g_addr + 5:04x} 0x42",
+        f"set memory xram 0x{custom_g_addr + 7:04x} 0x42",
         "set memory xram 0x1100 0x21 0x09 0x08 0x03 0x01 0x00 0x21 0x00",
         "set memory sfr 0x92 0x10",
         *call_bounded(0x003B),
-        "set memory xram 0x1100 0x08 0xa1 0x05 0xff 0xff 0xff 0x02",
+        "set memory xram 0x1100 0x08 0xa1 0x07 0xff 0xff 0xff 0x02",
         "set memory sfr 0x9e 0x07",
         "set memory sfr 0x93 0x10",
         *call_bounded(0x003B),
         "set memory sfr 0x93 0x01",
         *call_bounded(0x003B),
         *call_bounded(rgb_ref_addr),
-        f"dump xram 0x{zone_g_addr + 5:04x} 0x{zone_g_addr + 5:04x}",
-        f"dump xram 0x{zone_g_addr + 0:04x} 0x{zone_g_addr + 0:04x}",
-        f"dump xram 0x{custom_g_addr + 5:04x} 0x{custom_g_addr + 5:04x}",
+        f"dump xram 0x{zone_g_addr + 7:04x} 0x{zone_g_addr + 7:04x}",
+        f"dump xram 0x{zone_g_addr + 12:04x} 0x{zone_g_addr + 12:04x}",
+        f"dump xram 0x{custom_g_addr + 7:04x} 0x{custom_g_addr + 7:04x}",
         f"dump iram 0x{nvm_dirty_ram:02x} 0x{nvm_dirty_ram:02x}",
         # Exit spotlight (flush_flag=3) -> Heatmap immediately resumes!
         "set memory xram 0x1100 0x21 0x09 0x08 0x03 0x01 0x00 0x21 0x00",
@@ -470,8 +470,8 @@ def main():
         "set memory sfr 0x93 0x01",
         *call_bounded(0x003B),
         *call_bounded(rgb_ref_addr),
-        f"dump xram 0x{zone_g_addr + 5:04x} 0x{zone_g_addr + 5:04x}",
-        f"dump xram 0x{zone_g_addr + 0:04x} 0x{zone_g_addr + 0:04x}",
+        f"dump xram 0x{zone_g_addr + 7:04x} 0x{zone_g_addr + 7:04x}",
+        f"dump xram 0x{zone_g_addr + 12:04x} 0x{zone_g_addr + 12:04x}",
         # 6. Solo USBIF1_OVER (0x40) interrupt regression check (must clear USBIF1 to 0x00 and keep EP0CON OEPRDY=1!)
         "set memory sfr 0x92 0x40",
         *call_bounded(0x003B),
@@ -483,29 +483,29 @@ def main():
     ep0c_after = [int(x, 16) for x in re.findall(r"0x97\s{8,}([0-9a-fA-F]{2})\s+\S", out7)]
     assert uif1_after and uif1_after[-1] == 0x00, f"Solo USBIF1_OVER (0x40) was NOT cleared by usb_isr ({uif1_after})!\n{out7}"
     assert ep0c_after and (ep0c_after[-1] & 0x0B) == 0x01, f"EP0CON after STATUS_IN ACK expected OEPRDY=1 & no STALL, got {ep0c_after}!\n{out7}"
-    zg0  = [int(x, 16) for x in re.findall(rf"0x0*{zone_g_addr + 0:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\S", out7)]
-    zg5  = [int(x, 16) for x in re.findall(rf"0x0*{zone_g_addr + 5:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\S", out7)]
-    zg14 = [int(x, 16) for x in re.findall(rf"0x0*{zone_g_addr + 14:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\S", out7)]
+    zg12 = [int(x, 16) for x in re.findall(rf"0x0*{zone_g_addr + 12:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\S", out7)]
+    zg7  = [int(x, 16) for x in re.findall(rf"0x0*{zone_g_addr + 7:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\S", out7)]
+    zg4  = [int(x, 16) for x in re.findall(rf"0x0*{zone_g_addr + 4:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\S", out7)]
     zg19 = [int(x, 16) for x in re.findall(rf"0x0*{zone_g_addr + 19:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\S", out7)]
-    cg5  = [int(x, 16) for x in re.findall(rf"0x0*{custom_g_addr + 5:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\S", out7)]
+    cg7  = [int(x, 16) for x in re.findall(rf"0x0*{custom_g_addr + 7:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\S", out7)]
     nd7  = [int(x, 16) for x in re.findall(rf"0x0*{nvm_dirty_ram:02x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\S", out7)]
     m_s11 = re.search(rf"0x0*{slot11_addr:04x}\s+([0-9a-fA-F]{{2}})\s+([0-9a-fA-F]{{2}})\s+([0-9a-fA-F]{{2}})\s+([0-9a-fA-F]{{2}})", out7)
     m_td  = [int(x, 16) for x in re.findall(rf"0x0*{tdelay_addr:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\S", out7)]
 
-    assert zg0 and zg0[0] > 100 and zg0[1] == 0 and zg0[2] > 100, f"Z00 Heatmap/Spotlight sequence mismatch: {zg0}\n{out7}"
-    assert zg5 == [4, 255, 4], f"Z05 cold->spotlight->cold sequence mismatch: {zg5}\n{out7}"
-    assert cg5 and cg5[-1] == 0x42 and nd7 and nd7[-1] == 0, f"Spotlight polluted custom RGB ({cg5}) or g_nvm_dirty ({nd7})!\n{out7}"
-    assert zg14 and zg14[-1] > 100 and zg19 and zg19[-1] > 100, \
-        f"Reactive Heatmap mismatch: Z14_G={zg14}, Z19_G={zg19}\n{out7}"
+    assert zg12 and zg12[0] > 100 and zg12[1] == 0 and zg12[2] > 100, f"Z12 Heatmap/Spotlight sequence mismatch: {zg12}\n{out7}"
+    assert zg7 == [4, 255, 4], f"Z07 cold->spotlight->cold sequence mismatch: {zg7}\n{out7}"
+    assert cg7 and cg7[-1] == 0x42 and nd7 and nd7[-1] == 0, f"Spotlight polluted custom RGB ({cg7}) or g_nvm_dirty ({nd7})!\n{out7}"
+    assert zg4 and zg4[-1] > 100 and zg19 and zg19[-1] > 100, \
+        f"Reactive Heatmap mismatch: Z04_G={zg4}, Z19_G={zg19}\n{out7}"
     assert m_s11 and [int(m_s11.group(i), 16) for i in range(1, 5)] == [0x01, 0x00, 0x0B, 0x06], \
         f"Dual-layer Fn WRITE_KEY mismatch on slot 11: {m_s11.groups() if m_s11 else None}\n{out7}"
     assert m_td == [12], f"SET_TYPER (0xD5) mismatch: expected [12], got {m_td}\n{out7}"
-    print(f"[sim]   PASS: Reactive Heatmap lit Z00 (G={zg0[0]}), Z14 (G={zg14[-1]}), & remapped Z19 (G={zg19[-1]}) via WRITE_ZMAP (0xA5)!")
-    print("[sim]   PASS: Non-destructive Spotlight (0xA1 flush=2/3) lit Z05=255 while preserving Custom RGB (0x42), Dirty=0, & Heatmap!")
+    print(f"[sim]   PASS: Factory Serpentine Reactive Heatmap lit Z12 (Esc, G={zg12[0]}), Z04 (Enter, G={zg4[-1]}), & remapped Z19 (G={zg19[-1]})!")
+    print("[sim]   PASS: Non-destructive Spotlight (0xA1 flush=2/3) lit Z07=255 while preserving Custom RGB (0x42), Dirty=0, & Heatmap!")
     print("[sim]   PASS: Dual-layer WRITE_KEY (0xB1, layer=2) stored Fn=LCTRL+C [01 00 0B 06] while preserving Base 'H' (0x0B)!")
     print("[sim]   PASS: SET_TYPER (0xD5) updated g_typer_delay_ms = 12 ms/phase!")
 
-    print("[sim] ALL v2.5.2 PRE-FLASH SIMULATION, CALL-GRAPH, TIMING, DEBOUNCE, SECURITY & v2.5 FEATURE CHECKS PASSED!")
+    print("[sim] ALL v2.5.3 PRE-FLASH SIMULATION, CALL-GRAPH, TIMING, DEBOUNCE, SECURITY & v2.5 FEATURE CHECKS PASSED!")
 
 if __name__ == "__main__":
     main()

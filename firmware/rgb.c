@@ -55,17 +55,23 @@ static __xdata uint8_t s_rip_sub;
 
 static __data  uint8_t ws_byte;
 
-/* Exact physical horizontal chassis mapping from 126 matrix slots (21x6) -> RGB Zones Z00..Z23 */
+/*
+ * Factory hardware-calibrated 2-row clockwise serpentine PCB mapping (126 slots -> Z00..Z23):
+ *   Z00..Z09: Bottom half running Right -> Left (Numpad 5/2 -> Arrows -> Space -> LCtrl/LShift)
+ *   Z10..Z12: Left edge climbing Bottom-Left -> Top-Left (CapsLock -> Tab/Q -> Esc/`/1)
+ *   Z13..Z21: Top half running Left -> Right (F1..F12 & digits/QWERTY -> PrtSc..PgDn -> NumLk..KP-)
+ *   Z22..Z23: Right edge descending Top-Right -> Bottom-Right (KP+/KP6 -> KP3/KP./KPEnt)
+ */
 static const __code uint8_t k_slot_to_zone[CHIMERA_KEYMAP_SLOTS] = {
-     2u,  1u,  0u, 14u, 11u,  0u,  5u,  3u,  0u,  1u,  1u,  7u,  5u,  2u,
-     6u, 14u,  3u,  2u,  1u,  8u,  7u,  3u,  3u, 14u,  0u,  9u, 11u,  4u,
-    11u,  4u,  7u,  9u, 23u,  2u,  5u,  5u,  2u,  5u, 10u,  6u,  1u,  5u,
-     0u,  0u,  8u,  7u, 17u,  7u,  3u, 12u,  9u,  4u, 12u,  8u,  4u, 13u,
-    11u, 10u, 13u, 10u,  3u, 14u, 13u, 15u, 17u, 16u,  4u, 10u, 14u, 16u,
-    18u, 18u,  2u,  8u, 12u, 14u, 15u, 11u,  7u, 18u, 20u, 20u, 20u, 20u,
-     6u,  5u, 21u, 21u, 21u, 21u,  5u,  6u, 22u, 22u, 22u, 22u,  6u,  4u,
-    23u, 23u, 22u, 23u,  4u,  2u, 13u, 12u, 20u, 23u, 13u,  6u, 17u, 16u,
-    17u, 20u,  0u, 10u, 11u, 12u, 18u,  9u,  8u, 11u, 16u, 23u, 23u, 12u
+     8u, 12u,  0u,  4u,  5u,  0u,  7u, 13u, 12u,  1u,  1u,  6u, 14u, 13u,
+    15u,  3u,  8u,  2u,  9u, 15u, 15u, 13u,  3u,  4u,  9u, 16u, 17u,  4u,
+     5u,  4u,  6u, 16u,  4u,  9u,  5u,  5u,  8u, 14u, 16u,  6u,  9u,  8u,
+    11u, 12u, 16u, 15u, 19u, 15u,  8u, 17u, 16u, 14u, 17u, 15u, 13u, 17u,
+    17u, 10u, 17u, 16u, 13u, 18u, 18u, 19u, 19u, 19u, 13u,  5u, 18u, 19u,
+    19u, 19u, 11u, 15u, 17u, 18u, 18u, 16u,  6u, 19u, 20u, 20u, 20u,  1u,
+     7u, 14u, 20u, 20u,  0u,  0u, 14u, 14u, 21u, 21u, 22u, 23u, 14u, 13u,
+    21u, 22u, 23u, 23u,  8u, 13u,  4u,  4u,  1u, 23u,  4u, 14u,  2u,  3u,
+     2u, 20u, 10u,  5u,  5u,  4u,  1u,  5u,  6u,  4u, 19u, 23u, 23u,  4u
 };
 
 static void add_heat(uint8_t z, uint8_t d)
@@ -84,10 +90,8 @@ void rgb_notify_keypress(uint8_t slot)
     }
     z = g_slot_to_zone[slot];
     add_heat(z, 140u);
-    if (z > 0u) {
-        add_heat((uint8_t)(z - 1u), 56u);
-    }
-    add_heat((uint8_t)(z + 1u), 56u);
+    add_heat((z == 0u) ? 23u : (uint8_t)(z - 1u), 56u);
+    add_heat((z >= 23u) ? 0u : (uint8_t)(z + 1u), 56u);
 
     k = (uint8_t)((s_rip_idx + 1u) & 3u);
     s_rip_idx     = k;
@@ -337,10 +341,9 @@ static void scale_rgb_globals(uint8_t br)
 
 static void stamp_sym_zones(uint8_t rz, uint8_t d)
 {
-    if (rz >= d) {
-        rgb_set_zone_from_globals((uint8_t)(rz - d));
-    }
-    rgb_set_zone_from_globals((uint8_t)(rz + d));
+    uint8_t zp = (uint8_t)(rz + d);
+    rgb_set_zone_from_globals((rz >= d) ? (uint8_t)(rz - d) : (uint8_t)(rz + CHIMERA_RGB_ZONES - d));
+    rgb_set_zone_from_globals((zp >= CHIMERA_RGB_ZONES) ? (uint8_t)(zp - CHIMERA_RGB_ZONES) : zp);
 }
 
 static void rgb_compute_frame(void)

@@ -2,7 +2,7 @@
 
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
-This document is the complete **engineering handover, silicon hardware map, reverse-engineering reference, and hard-won lessons-learned playbook** for the **iBUYPOWER Chimera KM7** open-source GPLv3 firmware (`v2.5.2`) and host tooling (`WebHID Studio`, `webcam_map_leds.py`, `chimera-km7-ctl`, `chimera_km7_ui.py`).
+This document is the complete **engineering handover, silicon hardware map, reverse-engineering reference, and hard-won lessons-learned playbook** for the **iBUYPOWER Chimera KM7** open-source GPLv3 firmware (`v2.5.3`) and host tooling (`WebHID Studio`, `webcam_map_leds.py`, `chimera-km7-ctl`, `chimera_km7_ui.py`).
 
 It is written specifically so that **the next AI agent or human firmware engineer** can pick up this repository cold and safely modify, verify, flash, and release new firmware **without bricking the keyboard, corrupting 8051 ISR RAM, breaking clean-room GPLv3 licensing, or tripping SDCC compiler traps**.
 
@@ -267,8 +267,8 @@ make flash
   4. **`SH68F903A` USB SIE `USBIF1_OVER` & `EP0CON` Hardware Rules (`v2.5.2`):**
      - `USBIE1` (`0x5F`) enables `USBIF1_OVER` (`0x40`). `usb_isr()` **must** unconditionally clear `USBIF1_OVER | USBIF1_OW` on every entry (`OEM 0x2EDB: ANL USBIF1, #0x9F`); clearing `OVER` only inside `if (if1 & USBIF1_SETUP)` causes a permanent `usb_isr()` interrupt livelock if an `EP0` packet overlaps the `720 µs` `EA = 0` WS2812B bit-bang window without `SETUP`.
      - `SH68F903A` requires `EPCON_OEPRDY == 1` (`0x01`) in `EP0_IDLE` to receive `SETUP` packets, and does **not** auto-clear `EPCON_IEPSTL | EPCON_OEPSTL` on `SETUP` — always clear STALL bits on `USBIF1_SETUP` and re-arm `ep0_arm_rx()` (`USBIF1 &= ~USBIF1_OVER; EP0CON |= EPCON_OEPRDY`) upon `EP0_STATUS_IN` / `EP0_STATUS_OUT` completion (`OEM 0x3C87` / `0x2F5A`).
-  5. **Non-Destructive Hardware Spotlight (`CMD08_GPL_SET_ZONE = 0xA1`, `flush_flag = 2 / 3`):** Calibration & webcam sweeps must use `SET_ZONE_FLUSH_SPOTLIGHT` (`2`) and `SET_ZONE_FLUSH_SPOT_EXIT` (`3`) so `g_spot_frames` overlays the live WS2812B frame without mutating `g_rgb_cfg.mode`, `g_custom_r/g/b[24]`, or `g_nvm_dirty`.
-- **Current Resource Headroom (`v2.5.2`):**
+  5. **Non-Destructive Hardware Spotlight (`CMD08_GPL_SET_ZONE = 0xA1`, `flush_flag = 2 / 3`) & Factory Serpentine PCB Map (`v2.5.3`):** Calibration & webcam sweeps must use `SET_ZONE_FLUSH_SPOTLIGHT` (`2`) and `SET_ZONE_FLUSH_SPOT_EXIT` (`3`) so `g_spot_frames` overlays the live WS2812B frame without mutating `g_rgb_cfg.mode`, `g_custom_r/g/b[24]`, or `g_nvm_dirty`. The ROM default `k_slot_to_zone[126]` in `firmware/rgb.c` now encodes the real webcam-calibrated clockwise 2-row serpentine PCB WS2812B chain (`Z00..Z09` bottom right-to-left $\rightarrow$ `Z10..Z12` left edge `CapsLk/Tab/Esc` $\rightarrow$ `Z13..Z21` top left-to-right $\rightarrow$ `Z22..Z23` right Numpad, with closed-loop `Z23 <-> Z00` wrap).
+- **Current Resource Headroom (`v2.5.3`):**
   - **Code Flash (`0x0000..0x61FF`):** `24,367 / 25,088 B` (`0x5F2E < 0x6200` on `SDCC 4.6.0`, fits within `< 0x6200` on Ubuntu 24.04 `SDCC 4.2.0`; `0` `__gptr*`, `0` `__div*`/`__mod*`). If adding major features in `v2.6+`, either install upstream SDCC `4.4+` in `.github/workflows/*.yml` (`+550 B` headroom) or dictionary-compress `k_quick_guide[]` (`+250 B`).
   - **Internal Stack (`IRAM`):** `113 B` dedicated hardware stack.
   - **External RAM (`XRAM`):** `1,074 B` free (`3,022 / 4,096 B` used, including live-editable `g_slot_to_zone[126]`).

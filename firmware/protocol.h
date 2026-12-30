@@ -16,7 +16,7 @@
 
 #define CHIMERA_FW_VER_MAJOR        2u
 #define CHIMERA_FW_VER_MINOR        5u
-#define CHIMERA_FW_VER_PATCH        2u
+#define CHIMERA_FW_VER_PATCH        3u
 
 /* Hardware Geometry */
 #define CHIMERA_MATRIX_COLS         21u

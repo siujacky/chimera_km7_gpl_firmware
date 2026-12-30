@@ -114,15 +114,15 @@ EXTRA_SLOT_NEIGHBOR = {
 }
 
 DEFAULT_SLOT_TO_ZONE = [
-    2, 1, 0, 14, 11, 0, 5, 3, 0, 1, 1, 7, 5, 2,
-    6, 14, 3, 2, 1, 8, 7, 3, 3, 14, 0, 9, 11, 4,
-    11, 4, 7, 9, 23, 2, 5, 5, 2, 5, 10, 6, 1, 5,
-    0, 0, 8, 7, 17, 7, 3, 12, 9, 4, 12, 8, 4, 13,
-    11, 10, 13, 10, 3, 14, 13, 15, 17, 16, 4, 10, 14, 16,
-    18, 18, 2, 8, 12, 14, 15, 11, 7, 18, 20, 20, 20, 20,
-    6, 5, 21, 21, 21, 21, 5, 6, 22, 22, 22, 22, 6, 4,
-    23, 23, 22, 23, 4, 2, 13, 12, 20, 23, 13, 6, 17, 16,
-    17, 20, 0, 10, 11, 12, 18, 9, 8, 11, 16, 23, 23, 12,
+    8, 12, 0, 4, 5, 0, 7, 13, 12, 1, 1, 6, 14, 13,
+    15, 3, 8, 2, 9, 15, 15, 13, 3, 4, 9, 16, 17, 4,
+    5, 4, 6, 16, 4, 9, 5, 5, 8, 14, 16, 6, 9, 8,
+    11, 12, 16, 15, 19, 15, 8, 17, 16, 14, 17, 15, 13, 17,
+    17, 10, 17, 16, 13, 18, 18, 19, 19, 19, 13, 5, 18, 19,
+    19, 19, 11, 15, 17, 18, 18, 16, 6, 19, 20, 20, 20, 1,
+    7, 14, 20, 20, 0, 0, 14, 14, 21, 21, 22, 23, 14, 13,
+    21, 22, 23, 23, 8, 13, 4, 4, 1, 23, 4, 14, 2, 3,
+    2, 20, 10, 5, 5, 4, 1, 5, 6, 4, 19, 23, 23, 4,
 ]
 
 
@@ -299,32 +299,44 @@ def diff_luminance_map(frame_rgb: bytes, dark_rgb: bytes, width: int, height: in
 
 def find_zone_hotspots(diff_map, width: int, height: int, max_peaks: int = 4):
     """
-    Find up to max_peaks distinct physical LED hot-spots for a zone (supports zones
-    where 2-3 physical WS2812B LEDs are wired in parallel on the Chimera KM7 PCB!).
+    Find up to max_peaks distinct physical LED hot-spots for a zone (supports opaque
+    keycaps with narrow 2px switch-plate gap glow AND parallel multi-LED PCB zones!).
     """
     peak_v = max(diff_map) if diff_map else 0
     if peak_v < 18:
         return []
-    # Downsample into 8x8 blocks for clean local-maxima peak extraction without single-pixel noise
-    bw = max(1, width // 8)
-    bh = max(1, height // 8)
+    pix_thr = max(16, int(peak_v * 0.25))
+    bsz = 12
+    bw = max(1, (width + bsz - 1) // bsz)
+    bh = max(1, (height + bsz - 1) // bsz)
     blocks = []
     for by in range(bh):
-        y0 = by * 8
-        y1 = min(height, y0 + 8)
+        y0 = by * bsz
+        y1 = min(height, y0 + bsz)
         for bx in range(bw):
-            x0 = bx * 8
-            x1 = min(width, x0 + 8)
-            s = 0
+            x0 = bx * bsz
+            x1 = min(width, x0 + bsz)
+            top_vals = []
+            sw = 0.0
+            sx = 0.0
+            sy = 0.0
             for yy in range(y0, y1):
                 row_off = yy * width
                 for xx in range(x0, x1):
-                    s += diff_map[row_off + xx]
-            avg = s / max(1, (x1 - x0) * (y1 - y0))
-            if avg >= peak_v * 0.28 and avg >= 12.0:
-                blocks.append((avg, x0 + (x1 - x0) * 0.5, y0 + (y1 - y0) * 0.5))
+                    v = diff_map[row_off + xx]
+                    if v >= pix_thr:
+                        top_vals.append(v)
+                        sw += v
+                        sx += v * xx
+                        sy += v * yy
+            if len(top_vals) >= 3 and sw > 0.0:
+                top_vals.sort(reverse=True)
+                k = min(6, len(top_vals))
+                score = sum(top_vals[:k]) / k
+                if score >= peak_v * 0.30:
+                    blocks.append((score, sx / sw, sy / sw))
     blocks.sort(reverse=True)
-    min_sep_sq = (max(width, height) * 0.055) ** 2
+    min_sep_sq = (max(width, height) * 0.048) ** 2
     peaks = []
     for val, px, py in blocks:
         if all((px - qx) ** 2 + (py - qy) ** 2 >= min_sep_sq for _, qx, qy in peaks):
@@ -402,48 +414,57 @@ def auto_detect_keyboard_corners(all_diff, zone_peaks_all, width: int, height: i
 
 def solve_slot_to_zone_from_diffs(zone_diffs, zone_peaks, corners, width: int, height: int):
     """
-    Map all 126 matrix slots to Z00..Z23 by measuring 2D per-keycap glow intensity
-    through the 4-corner perspective homography (naturally handling multi-LED zones!).
+    Map all 126 matrix slots to Z00..Z23 by integrating ALL pixels across each keycap +
+    0.32u switch-plate gap halo via inverse perspective homography (capturing narrow 2px
+    switch-plate cracks around opaque keycaps as well as parallel multi-LED zones!).
     """
     src_quad = [(0.0, 0.0), (BOARD_W_U, 0.0), (BOARD_W_U, BOARD_H_U), (0.0, BOARD_H_U)]
     H = compute_homography(src_quad, corners)
+    H_inv = compute_homography(corners, src_quad)
     zmap = list(DEFAULT_SLOT_TO_ZONE)
 
     for ku, kv, kw, kh, slot, _lbl in KEY_LAYOUT_104:
-        # Sample 5x5 center-weighted points around the switch stem & legend center (capped at +-1.25u so
-        # wide keys like the 6.25u Spacebar measure their switch LED rather than stabilizer-end neighbors)
         cu = ku + kw * 0.5
         cv = kv + kh * 0.5
-        hw = min(kw * 0.5 + 0.30, 1.25)
-        hh = min(kh * 0.5 + 0.30, 1.25)
+        hw = min(kw * 0.5 + 0.32, 1.35)
+        hh = min(kh * 0.5 + 0.32, 1.35)
+        qpts = [
+            project_pt(H, cu - hw, cv - hh),
+            project_pt(H, cu + hw, cv - hh),
+            project_pt(H, cu + hw, cv + hh),
+            project_pt(H, cu - hw, cv + hh),
+        ]
+        x0 = max(0, int(math.floor(min(p[0] for p in qpts))))
+        x1 = min(width - 1, int(math.ceil(max(p[0] for p in qpts))))
+        y0 = max(0, int(math.floor(min(p[1] for p in qpts))))
+        y1 = min(height - 1, int(math.ceil(max(p[1] for p in qpts))))
+
         sample_pts = []
-        w_sum = 0.0
-        for gy in range(5):
-            ny = -1.0 + 0.5 * gy
-            vv = cv + hh * ny
-            for gx in range(5):
-                nx = -1.0 + 0.5 * gx
-                uu = cu + hw * nx
-                wt = 1.0 / (1.0 + 0.85 * (nx * nx + ny * ny))
-                px, py = project_pt(H, uu, vv)
-                ix = max(0, min(width - 1, int(round(px))))
-                iy = max(0, min(height - 1, int(round(py))))
-                sample_pts.append((ix, iy, wt))
-                w_sum += wt
+        for iy in range(y0, y1 + 1):
+            row_off = iy * width
+            for ix in range(x0, x1 + 1):
+                uu, vv = project_pt(H_inv, float(ix), float(iy))
+                nx = (uu - cu) / hw
+                ny = (vv - cv) / hh
+                if -1.0 <= nx <= 1.0 and -1.0 <= ny <= 1.0:
+                    wt = 1.0 / (1.0 + 0.75 * (nx * nx + ny * ny))
+                    sample_pts.append((row_off + ix, wt))
 
         best_z = DEFAULT_SLOT_TO_ZONE[slot]
         best_score = -1.0
         for z in range(24):
             dm = zone_diffs[z]
             s = 0.0
-            for ix, iy, wt in sample_pts:
-                s += dm[iy * width + ix] * wt
+            for idx, wt in sample_pts:
+                v = dm[idx]
+                if v:
+                    s += v * wt
             if s > best_score:
                 best_score = s
                 best_z = z
 
-        # If direct keycap illumination is very faint (e.g. opaque cap), fall back to nearest glowing peak
-        if best_score < w_sum * 6.0:
+        # If direct keycap/gap illumination is very faint, fall back to nearest glowing peak
+        if best_score < 120.0:
             kcx, kcy = project_pt(H, cu, cv)
             fb_best = -1.0
             for z in range(24):
@@ -685,11 +706,19 @@ def main() -> int:
             raise RuntimeError("Webcam auto-calibration requires Chimera KM7 GPLv3 firmware v2.5.2+")
         print(f"[webcam] Connected to Chimera KM7 ({info['path']}, FW v{info['ver']})")
         print(f"[webcam] Opening webcam '{args.device}' ({args.width}x{args.height})...")
+        v4l2_bin = shutil.which("v4l2-ctl") if sys.platform.startswith("linux") else None
         cam = FfmpegCamera(args.device, args.width, args.height)
         try:
-            # 1. Warm up auto-exposure with all 24 LEDs lit white
+            # 1. Warm up auto-exposure with all 24 LEDs lit white, then lock V4L2 exposure/WB if supported
             dev.spotlight_zone(0xFF, (255, 255, 255))
             w, h, all_lit_rgb = cam.grab_fresh(max(0.9, args.settle * 2.5))
+            if v4l2_bin and not args.preview:
+                subprocess.run(
+                    [v4l2_bin, "-d", args.device, "-c", "auto_exposure=1",
+                     "-c", "exposure_dynamic_framerate=0", "-c", "white_balance_automatic=0"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+                )
+                w, h, all_lit_rgb = cam.grab_fresh(args.settle)
 
             # 2. Capture dark baseline frame (all 24 LEDs OFF)
             dev.spotlight_zone(0xFF, (0, 0, 0))
@@ -738,6 +767,12 @@ def main() -> int:
                 pass
             if cam is not None:
                 cam.close()
+            if v4l2_bin and not args.preview:
+                subprocess.run(
+                    [v4l2_bin, "-d", args.device, "-c", "auto_exposure=3",
+                     "-c", "exposure_dynamic_framerate=1", "-c", "white_balance_automatic=1"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+                )
     return 0
 
 
