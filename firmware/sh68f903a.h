@@ -230,9 +230,6 @@ static __xdata __at(0x1180) volatile uint8_t EP2_IN_BUF[EP2_BUF_SIZE];
 #define FLASH_RGB_ADDR            0x6C00u
 #define FLASH_PWD_ADDR            0x6C80u
 
-static inline void wdt_kick(void)
-{
-    RSTSTAT = 0x00;
-}
+#define wdt_kick() do { RSTSTAT = 0x00u; } while (0)
 
 #endif /* SH68F903A_H */

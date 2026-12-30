@@ -45,13 +45,14 @@ void rgb_reset_defaults(void);
 void rgb_prepare_20ms(void);
 void rgb_flush_if_dirty(void);
 void rgb_tick_20ms(void);
+void rgb_refresh_now(void);
 void rgb_flush_now(void);
 void rgb_mark_dirty(void);
 
 void rgb_load_custom_zones_from_flash(void);
 void rgb_save_custom_zones_to_flash(void);
 void rgb_load_preset(uint8_t idx);
-void rgb_set_zone_raw(uint8_t z, uint8_t r, uint8_t g, uint8_t b);
+void rgb_set_zone_from_globals(uint8_t z);
 
 /* Visual feedback overlays */
 void rgb_preview_zone(uint8_t zone, uint8_t r, uint8_t g, uint8_t b);

@@ -1,4 +1,4 @@
-# Chimera KM7 Open-Source GPLv3 Firmware (`v2.4` — True-1000 Hz Eager), Full WebHID Studio & Flasher, CLI & Python UI
+# Chimera KM7 Open-Source GPLv3 Firmware (`v2.4.1` — True-1000 Hz Eager), Full WebHID Studio & Flasher, CLI & Python UI
 
 Clean-room **GNU GPLv3+** 8051 keyboard firmware (built with **SDCC**), interactive single-file **WebHID & visual configurator** ([readme.html](readme.html)), Linux HID CLI (`chimera-km7-ctl`), and zero-dependency **Windows / Linux Python GUI & CLI** (`gui/chimera_km7_ui.py`) for the **iBUYPOWER Chimera KM7** RGB keyboard (`USB VID:PID 3402:0301`, **Sino Wealth `SH68F903A` / `BYK903`** 1T 8051 MCU).
 
@@ -9,14 +9,14 @@ Repository: <https://github.com/siujacky/chimera_km7_gpl_firmware>
 You do **not** need to install SDCC, Python, drivers, or any flashing software to deploy and configure this firmware in **Google Chrome** or **Microsoft Edge** (`89+`):
 
 1. **Get the Single-File WebHID Studio (Choose Either):**
-   - **Download 1 File from GitHub Releases (Works Offline via `file://`):** Download **[`chimera_km7_webhid_studio.html`](https://github.com/siujacky/chimera_km7_gpl_firmware/releases/latest/download/chimera_km7_webhid_studio.html)** from the **[Latest Release](https://github.com/siujacky/chimera_km7_gpl_firmware/releases/latest)** and double-click it in Chrome or Edge. The verified 28 KiB `v2.4` firmware binary (`SHA-256` checked) is **embedded directly inside that single `.html` file**!
+   - **Download 1 File from GitHub Releases (Works Offline via `file://`):** Download **[`chimera_km7_webhid_studio.html`](https://github.com/siujacky/chimera_km7_gpl_firmware/releases/latest/download/chimera_km7_webhid_studio.html)** from the **[Latest Release](https://github.com/siujacky/chimera_km7_gpl_firmware/releases/latest)** and double-click it in Chrome or Edge. The verified 28 KiB `v2.4.1` firmware binary (`SHA-256` checked via WebCrypto) is **embedded directly inside that single `.html` file**!
    - **Or Open Hosted GitHub Pages (HTTPS):** <https://siujacky.github.io/chimera_km7_gpl_firmware/> *(when GitHub Pages is enabled under Settings $\rightarrow$ Pages $\rightarrow$ GitHub Actions)*.
 2. **1-Click Browser Firmware Flash (Windows & macOS — Pure WebHID):**
-   - In **Section 3 (WebHID Browser Firmware Update & Stock Backup)**, click **Step 1: Jump Keyboard (`3402:0301`) $\rightarrow$ ISP Bootloader (`0603:1020`)** *(works from both stock OEM firmware and GPLv3 firmware, or hold `Esc` while plugging in USB)*.
-   - Click **1-Click Flash Built-In GPLv3 v2.4 Firmware**, pick **`0603:1020`** in the browser chooser, and wait ~3 seconds as it flashes, verifies, and reboots into `v2.4`!
+   - Scroll to **Card 7 (Firmware Flasher & Backup Studio)** and click **Enter ISP Mode (`0603:1020`)** *(works from both stock OEM firmware and unlocked GPLv3 firmware, or hold `Esc` while plugging in USB — which also recovers & wipes any forgotten lock password)*.
+   - Click **1-Click Flash Built-In GPLv3 v2.4.1**, pick **`0603:1020`** in the browser chooser, and wait ~3 seconds as it flashes, verifies, and reboots into `v2.4.1`!
    - *(Linux note: install [`udev/62-sinowealth-isp.rules`](udev/62-sinowealth-isp.rules) for rootless WebHID configuration of `3402:0301`. Because Linux `usbhid` skips endpointless `bNumEndpoints=0` HID bootloaders like `0603:1020`, Linux browser flashing uses `python3 gui/chimera_km7_ui.py --web` + [`sinowisp`](https://github.com/karstx/sinowisp), or flash once from any Windows/macOS Chrome/Edge browser.)*
 3. **Configure Every Setting Live & Save to EEPROM:**
-   - Click **Connect Keyboard (WebHID)** (`3402:0301`) to control 24-zone RGB, `1..1000 px` Smooth Mouse Keep-Awake & Square Boot Demo, Auto NumLock 3× Flash, Win-Lock, WASD-Swap, and the 126-slot Live Matrix Keymap Remapper—then press **`Fn + S`** (or click **Save All to EEPROM**) to save permanently!
+   - Click **Connect Keyboard (WebHID)** (`3402:0301`) to control 24-zone RGB, **Card 4: Keyboard Password Lock & Custom Lock Key**, **Card 5: 10-Slot `Fn + Key` Text Macro Studio**, `1..1000 px` Smooth Mouse Keep-Awake & Square Boot Demo, Auto NumLock 3× Flash, Win-Lock, WASD-Swap, and **Card 6: 126-Slot Live Matrix Keymap Inspector**—then press **`Fn + S`** (or click **Save EEPROM (`Fn+S`)**) to save permanently!
 
 ## Key Features (`v2.4`)
 

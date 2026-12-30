@@ -16,6 +16,7 @@
 
 #define CHIMERA_FW_VER_MAJOR        2u
 #define CHIMERA_FW_VER_MINOR        4u
+#define CHIMERA_FW_VER_PATCH        1u
 
 /* Hardware Geometry */
 #define CHIMERA_MATRIX_COLS         21u
@@ -71,7 +72,7 @@
 /* [0x08, 0xA1, zone(0..23 or 0xFF=all), r, g, b, flush_flag] */
 
 #define CMD08_GPL_READ_ZONES        0xA2u
-/* SET_REPORT: [0x08, 0xA2, start_zone(0, 9, 18)]
+/* SET_REPORT: [0x08, 0xA2, start_zone(0, 9, 18), custom_palette_only(0=live LEDs, 1=saved/custom palette)]
  * Next GET_REPORT(0x08) returns: [0x08, 0xA2, start_zone, count, R0,G0,B0, ...] */
 
 #define CMD08_GPL_SET_LOCKS         0xA3u

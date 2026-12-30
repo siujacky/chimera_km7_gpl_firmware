@@ -18,6 +18,9 @@ extern volatile __xdata uint8_t g_usb_rgb_dirty;
 extern volatile __xdata uint8_t g_usb_rgb_flush_now;
 extern volatile __xdata uint8_t g_usb_ka_cfg_updated;
 extern volatile __xdata uint8_t g_usb_flash_op;
+extern volatile __xdata uint8_t g_usb_reset_seen;
+extern volatile __xdata uint8_t g_usb_macro_changed;
+extern volatile __xdata uint8_t g_usb_locks_req;
 extern volatile __data  uint8_t g_status_flags;
 
 extern __xdata uint8_t g_last_boot_report[8];
@@ -30,7 +33,6 @@ uint8_t usb_try_send_boot_kbd(const __xdata uint8_t *report8);
 uint8_t usb_try_send_ep2_report(const __xdata uint8_t *buf, uint8_t len);
 
 /* Bounded-wait helpers for low-rate events & clean key-release transitions */
-void    usb_send_boot_kbd(const __xdata uint8_t *report8);
 void    usb_send_ep2_report(const __xdata uint8_t *buf, uint8_t len);
 void    usb_release_all_hid(void);
 

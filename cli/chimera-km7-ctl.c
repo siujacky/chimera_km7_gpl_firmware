@@ -112,6 +112,27 @@ static int parse_mode(const char *s)
     return -1;
 }
 
+static bool parse_int_range(const char *s, int min_v, int max_v, int *out)
+{
+    if (!s || *s == '\0') {
+        return false;
+    }
+    char *end = NULL;
+    errno = 0;
+    long v = strtol(s, &end, 10);
+    if (errno != 0 || !end || *end != '\0' || v < (long)min_v || v > (long)max_v) {
+        return false;
+    }
+    *out = (int)v;
+    return true;
+}
+
+static bool is_reserved_macro_kc(uint8_t kc)
+{
+    return kc == 0x29u || kc == 0x2Bu || kc == 0x16u || kc == 0x15u ||
+           kc == 0x4Cu || kc == 0x2Du || kc == 0x2Eu;
+}
+
 static bool parse_hex_rgb(const char *s, uint8_t *r, uint8_t *g, uint8_t *b)
 {
     if (s[0] == '#') {
@@ -347,8 +368,10 @@ static int cmd_info(int fd, const char *devpath)
             if (hid_set_feature(fd, q, sizeof(q)) >= 0 &&
                 hid_get_feature(fd, REPORT_ID_VENDOR, rx, sizeof(rx)) >= 0 &&
                 rx[1] == CMD08_GPL_READ_ZONES) {
-                for (uint8_t i = 0; i < rx[3]; i++) {
+                uint8_t cnt = (rx[3] <= 9u) ? rx[3] : 9u;
+                for (uint8_t i = 0; i < cnt; i++) {
                     uint8_t z = (uint8_t)(rx[2] + i);
+                    if (z >= CHIMERA_RGB_ZONES) break;
                     if (z % 6 == 0) printf("\n  ");
                     printf("Z%02u:#%02X%02X%02X  ",
                            z, rx[4 + i * 3], rx[5 + i * 3], rx[6 + i * 3]);
@@ -382,8 +405,10 @@ static int cmd_keymap_dump(int fd)
             fprintf(stderr, "Error: Keymap read not supported (stock firmware currently active).\n");
             return 1;
         }
-        for (uint8_t i = 0; i < rx[3]; i++) {
+        uint8_t cnt = (rx[3] <= 7u) ? rx[3] : 7u;
+        for (uint8_t i = 0; i < cnt; i++) {
             uint8_t slot = (uint8_t)(rx[2] + i);
+            if (slot >= CHIMERA_KEYMAP_SLOTS) break;
             uint8_t col  = (uint8_t)(slot / 6u);
             uint8_t row  = (uint8_t)(slot % 6u);
             const uint8_t *e = &rx[4 + i * 4];
@@ -414,8 +439,10 @@ static int find_slot_by_key(int fd, uint8_t mod, uint8_t code)
             rx[1] != CMD08_GPL_READ_KEYMAP) {
             return -1;
         }
-        for (uint8_t i = 0; i < rx[3]; i++) {
+        uint8_t cnt = (rx[3] <= 7u) ? rx[3] : 7u;
+        for (uint8_t i = 0; i < cnt; i++) {
             uint8_t slot = (uint8_t)(rx[2] + i);
+            if (slot >= CHIMERA_KEYMAP_SLOTS) break;
             const uint8_t *e = &rx[4 + i * 4];
             if (slot != CHIMERA_SLOT_FN && e[1] == mod && e[2] == code) {
                 return (int)slot;
@@ -529,7 +556,7 @@ static int cmd_macro_list(int fd)
 static void print_usage(const char *prog)
 {
     printf(
-        "chimera-km7-ctl v2.4 (GPLv3) — Linux Control CLI for iBUYPOWER Chimera KM7 (3402:0301)\n\n"
+        "chimera-km7-ctl v2.4.1 (GPLv3) — Linux Control CLI for iBUYPOWER Chimera KM7 (3402:0301)\n\n"
         "Usage:\n"
         "  %s info\n"
         "  %s rgb mode <off|wave|static|breathe|spectrum|custom> [--brightness 0..4] [--speed 0..4] [--color RRGGBB] [--save]\n"
@@ -570,7 +597,7 @@ int main(int argc, char **argv)
         return 0;
     }
     if (!strcmp(argv[1], "-V") || !strcmp(argv[1], "--version")) {
-        printf("chimera-km7-ctl 2.4 (GNU GPLv3+)\n");
+        printf("chimera-km7-ctl 2.4.1 (GNU GPLv3+)\n");
         return 0;
     }
 
@@ -631,8 +658,8 @@ int main(int argc, char **argv)
             uint8_t r, g, b;
             uint8_t z = 0xFFu;
             if (strcasecmp(argv[3], "all") != 0) {
-                int zv = atoi(argv[3]);
-                if (zv < 0 || zv >= (int)CHIMERA_RGB_ZONES) {
+                int zv = -1;
+                if (!parse_int_range(argv[3], 0, (int)CHIMERA_RGB_ZONES - 1, &zv)) {
                     fprintf(stderr, "Zone index must be 0..23 or 'all'.\n");
                     close(fd);
                     return 1;
@@ -679,9 +706,21 @@ int main(int argc, char **argv)
             }
             for (int i = 4; i < argc; i++) {
                 if (!strcmp(argv[i], "--brightness") && i + 1 < argc) {
-                    br = (uint8_t)atoi(argv[++i]);
+                    int v = 0;
+                    if (!parse_int_range(argv[++i], 0, (int)RGB_MAX_BRIGHTNESS, &v)) {
+                        fprintf(stderr, "Error: --brightness must be 0..4.\n");
+                        close(fd);
+                        return 1;
+                    }
+                    br = (uint8_t)v;
                 } else if (!strcmp(argv[i], "--speed") && i + 1 < argc) {
-                    spd = (uint8_t)atoi(argv[++i]);
+                    int v = 0;
+                    if (!parse_int_range(argv[++i], 0, (int)RGB_MAX_SPEED, &v)) {
+                        fprintf(stderr, "Error: --speed must be 0..4.\n");
+                        close(fd);
+                        return 1;
+                    }
+                    spd = (uint8_t)v;
                 } else if (!strcmp(argv[i], "--color") && i + 1 < argc) {
                     if (!parse_hex_rgb(argv[++i], &r, &g, &b)) {
                         fprintf(stderr, "Invalid --color RRGGBB.\n");
@@ -690,6 +729,10 @@ int main(int argc, char **argv)
                     }
                 } else if (!strcmp(argv[i], "--save")) {
                     save = 1u;
+                } else {
+                    fprintf(stderr, "Unknown option '%s'.\n", argv[i]);
+                    close(fd);
+                    return 1;
                 }
             }
             uint8_t buf[REPORT_VENDOR_TOTAL_LEN] = {0};
@@ -767,14 +810,29 @@ int main(int argc, char **argv)
                     if (!strcasecmp(v, "on") || !strcmp(v, "1")) flags |= KA_FLAG_BOOT_DEMO;
                     else flags &= (uint8_t)~KA_FLAG_BOOT_DEMO;
                 } else if (!strcmp(argv[i], "--mouse-interval") && i + 1 < argc) {
-                    mint = (uint16_t)atoi(argv[++i]);
+                    int v = 0;
+                    if (!parse_int_range(argv[++i], 1, 3600, &v)) {
+                        fprintf(stderr, "Error: --mouse-interval must be 1..3600 seconds.\n");
+                        close(fd);
+                        return 1;
+                    }
+                    mint = (uint16_t)v;
                 } else if (!strcmp(argv[i], "--mouse-step") && i + 1 < argc) {
-                    int sv = atoi(argv[++i]);
-                    if (sv < 1) sv = 1;
-                    if (sv > (int)MOUSE_STEP_MAX_PX) sv = (int)MOUSE_STEP_MAX_PX;
-                    mstep = (uint16_t)sv;
+                    int v = 0;
+                    if (!parse_int_range(argv[++i], 1, (int)MOUSE_STEP_MAX_PX, &v)) {
+                        fprintf(stderr, "Error: --mouse-step must be 1..1000 px.\n");
+                        close(fd);
+                        return 1;
+                    }
+                    mstep = (uint16_t)v;
                 } else if (!strcmp(argv[i], "--mouse-zone") && i + 1 < argc) {
-                    mzone = (uint8_t)atoi(argv[++i]);
+                    int v = 0;
+                    if (!parse_int_range(argv[++i], 0, (int)CHIMERA_RGB_ZONES - 1, &v)) {
+                        fprintf(stderr, "Error: --mouse-zone must be 0..23.\n");
+                        close(fd);
+                        return 1;
+                    }
+                    mzone = (uint8_t)v;
                 } else if (!strcmp(argv[i], "--mouse-color") && i + 1 < argc) {
                     if (!parse_hex_rgb(argv[++i], &mr, &mg, &mb)) {
                         fprintf(stderr, "Invalid --mouse-color RRGGBB.\n");
@@ -786,9 +844,21 @@ int main(int argc, char **argv)
                     if (!strcasecmp(v, "on") || !strcmp(v, "1")) flags |= KA_FLAG_NUMLOCK_EN;
                     else flags &= (uint8_t)~KA_FLAG_NUMLOCK_EN;
                 } else if (!strcmp(argv[i], "--numlock-interval") && i + 1 < argc) {
-                    nint = (uint16_t)atoi(argv[++i]);
+                    int v = 0;
+                    if (!parse_int_range(argv[++i], 1, 3600, &v)) {
+                        fprintf(stderr, "Error: --numlock-interval must be 1..3600 seconds.\n");
+                        close(fd);
+                        return 1;
+                    }
+                    nint = (uint16_t)v;
                 } else if (!strcmp(argv[i], "--numlock-zone") && i + 1 < argc) {
-                    nzone = (uint8_t)atoi(argv[++i]);
+                    int v = 0;
+                    if (!parse_int_range(argv[++i], 0, (int)CHIMERA_RGB_ZONES - 1, &v)) {
+                        fprintf(stderr, "Error: --numlock-zone must be 0..23.\n");
+                        close(fd);
+                        return 1;
+                    }
+                    nzone = (uint8_t)v;
                 } else if (!strcmp(argv[i], "--numlock-color") && i + 1 < argc) {
                     if (!parse_hex_rgb(argv[++i], &nr, &ng, &nb)) {
                         fprintf(stderr, "Invalid --numlock-color RRGGBB.\n");
@@ -863,6 +933,10 @@ int main(int argc, char **argv)
                 muted = (!strcasecmp(v, "on") || !strcmp(v, "1")) ? 1u : 0u;
             } else if (!strcmp(argv[i], "--save")) {
                 save = 1u;
+            } else {
+                fprintf(stderr, "Unknown option '%s'.\n", argv[i]);
+                close(fd);
+                return 1;
             }
         }
         uint8_t tx[REPORT_VENDOR_TOTAL_LEN] = {0};
@@ -950,7 +1024,16 @@ int main(int argc, char **argv)
                     set_pwd = true;
                 } else if (!strcmp(argv[i], "--save")) {
                     save = 1u;
+                } else {
+                    fprintf(stderr, "Unknown option '%s'.\n", argv[i]);
+                    close(fd);
+                    return 1;
                 }
+            }
+            if (!set_pwd && !set_trig) {
+                fprintf(stderr, "Usage: %s lock set [--key <SLOT|KEY|NONE>] [--fn on|off] [--password <STR>] [--save]\n", argv[0]);
+                close(fd);
+                return 1;
             }
 
             if (set_pwd) {
@@ -1008,8 +1091,8 @@ int main(int argc, char **argv)
         if (!strcmp(argv[2], "list")) {
             rc = cmd_macro_list(fd);
         } else if ((!strcmp(argv[2], "play") || !strcmp(argv[2], "clear")) && argc >= 4) {
-            int mnum = atoi(argv[3]);
-            if (mnum < 1 || mnum > (int)MACRO_SLOTS) {
+            int mnum = 0;
+            if (!parse_int_range(argv[3], 1, (int)MACRO_SLOTS, &mnum)) {
                 fprintf(stderr, "Macro index must be 1..10.\n");
                 close(fd);
                 return 1;
@@ -1020,7 +1103,15 @@ int main(int argc, char **argv)
                 if (hid_set_feature(fd, tx, sizeof(tx)) < 0) { perror("HIDIOCSFEATURE"); rc = 1; }
                 else printf("Playing Macro #%d...\n", mnum);
             } else {
-                uint8_t save = (argc >= 5 && !strcmp(argv[4], "--save")) ? 1u : 0u;
+                uint8_t save = 0u;
+                if (argc >= 5) {
+                    if (!strcmp(argv[4], "--save")) save = 1u;
+                    else {
+                        fprintf(stderr, "Unknown option '%s'.\n", argv[4]);
+                        close(fd);
+                        return 1;
+                    }
+                }
                 uint8_t tx[REPORT_VENDOR_TOTAL_LEN] = {0};
                 tx[0] = REPORT_ID_VENDOR;
                 tx[1] = CMD08_GPL_WRITE_MACRO;
@@ -1033,8 +1124,8 @@ int main(int argc, char **argv)
                 }
             }
         } else if (!strcmp(argv[2], "set") && argc >= 4) {
-            int mnum = atoi(argv[3]);
-            if (mnum < 1 || mnum > (int)MACRO_SLOTS) {
+            int mnum = 0;
+            if (!parse_int_range(argv[3], 1, (int)MACRO_SLOTS, &mnum)) {
                 fprintf(stderr, "Macro index must be 1..10.\n");
                 close(fd);
                 return 1;
@@ -1047,6 +1138,11 @@ int main(int argc, char **argv)
                 if (!strcmp(argv[i], "--key") && i + 1 < argc) key_str = argv[++i];
                 else if (!strcmp(argv[i], "--text") && i + 1 < argc) txt_str = argv[++i];
                 else if (!strcmp(argv[i], "--save")) save = 1u;
+                else {
+                    fprintf(stderr, "Unknown option '%s'.\n", argv[i]);
+                    close(fd);
+                    return 1;
+                }
             }
             if (!key_str || !txt_str) {
                 fprintf(stderr, "Usage: %s macro set <1..10> --key <KEY> --text \"<TEXT>\" [--save]\n", argv[0]);
@@ -1056,6 +1152,11 @@ int main(int argc, char **argv)
             uint8_t km = 0, tk = 0;
             if (!parse_key_spec(key_str, &km, &tk) || tk == 0u) {
                 fprintf(stderr, "Error: Trigger '%s' must be a non-modifier key (e.g., Q, KP_1, F1).\n", key_str);
+                close(fd);
+                return 1;
+            }
+            if (is_reserved_macro_kc(tk)) {
+                fprintf(stderr, "Error: Fn + %s is a reserved system shortcut (ESC, TAB, S, R, DELETE, MINUS, EQUAL).\n", key_str);
                 close(fd);
                 return 1;
             }

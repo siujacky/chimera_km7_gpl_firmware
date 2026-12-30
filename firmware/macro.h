@@ -28,11 +28,18 @@ typedef struct {
 
 extern __xdata macro_slot_t g_macros[MACRO_SLOTS];
 extern __xdata uint8_t g_macro_rec_state;
+extern __xdata uint8_t g_macro_used_count;
+
+/* Reserved system Fn chords that cannot be shadowed by user text macros */
+#define MACRO_IS_RESERVED_KC(kc) \
+    ((kc) == 0x29u || (kc) == 0x2Bu || (kc) == 0x16u || (kc) == 0x15u || \
+     (kc) == 0x4Cu || (kc) == 0x2Du || (kc) == 0x2Eu)
 
 void    macro_init(void);
 void    macro_reset_defaults(void);
 void    macro_load_from_flash(void);
 void    macro_save_to_flash(void);
+void    macro_refresh_count(void);
 
 uint8_t macro_count_used(void);
 uint8_t macro_try_trigger(uint8_t kc);

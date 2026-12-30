@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """
-Pre-flash verification & benchmark suite for Chimera KM7 GPLv3 v2.4 8051 firmware:
-1. Static SDCC map & memory audit:
+Pre-flash verification & benchmark suite for Chimera KM7 GPLv3 v2.4.1 8051 firmware:
+1. Static SDCC map, memory & ISR call-graph audit:
    - Zero non-zero XINIT/XISEG (no MOVX @Ri touch of P2)
    - Zero 3-byte generic pointer helpers (__gptrget / __gptrput eliminated!)
+   - 100% disjoint non-reentrant call graphs between main() and ISRs (_usb_isr, _timer2_isr)
    - Code footprint strictly < 0x6200 (below Macro/Journal/Keymap/RGB/Password sectors)
    - Hardware SP stack headroom >= 110 bytes in internal RAM
 2. uCsim (ucsim_51) full-chip 8051 simulation:
    - Test 1: Cold boot -> 0x7000 bootloader -> 0x6FFB -> main() -> usb_init() (USBCON=0xC0, EA=1)
    - Test 2: Cold-boot Escape-held hardware recovery -> passes 0x7B00 (A=0x5A, B=0xA5) -> 0x7B0A ISP
-   - Test 3: Cycle-accurate 21-column scan_matrix_1ms() benchmark (<100 us @ 24 MHz -> true 1000 Hz!)
+   - Test 3: Cycle-accurate 21-column scan_matrix_1ms() benchmark (~2,376 cycles -> true 1000 Hz!)
              AND 0-tick eager per-key debounce + 5 ms chatter lockout verification!
-   - Test 4: Keyboard Password Lock state machine (3-LED blink override, wrong password stays locked,
-             correct password + Enter unlocks cleanly!)
+   - Test 4: Keyboard Password Lock 3-LED blink override (P0.2, P0.3, P7.5)
    - Test 5: Runtime USB ISP request -> 0x7B00 -> 0x7B0A
+   - Test 6: Locked-state USB ISP [0x05, 0x75] firewall + untypeable-key filter + Numpad PIN unlock
 """
+import glob
 import os
 import re
 import shutil
@@ -52,6 +54,65 @@ def parse_map_symbols(map_path):
                 syms[m.group(3)] = int(m.group(2), 16) & 0xFFFF
     return syms
 
+def verify_disjoint_isr_callgraph(build_dir):
+    """
+    Parse all SDCC-generated .asm files in build_dir to build the static call graph
+    and prove that _usb_isr and _timer2_isr share ZERO callees with _main (preventing
+    SDCC --model-small OSEG/DSEG non-reentrant overlay corruption on preemption).
+    """
+    graph = {}
+    cur_fn = None
+    label_re = re.compile(r"^\s*(_[A-Za-z0-9_]+):\s*$")
+    # Match lcall / acall (and tail-call ljmp/ajmp/sjmp to global _symbol)
+    call_re  = re.compile(r"^\s*(?:lcall|acall|ljmp|ajmp)\s+(_[A-Za-z0-9_]+)\b")
+
+    for asm_path in sorted(glob.glob(os.path.join(build_dir, "*.asm"))):
+        with open(asm_path, "r", encoding="utf-8", errors="ignore") as fp:
+            for line in fp:
+                ml = label_re.match(line)
+                if ml:
+                    name = ml.group(1)
+                    # Ignore local/debug labels like _00105$
+                    if not name.endswith("$"):
+                        cur_fn = name
+                        graph.setdefault(cur_fn, set())
+                    continue
+                if cur_fn:
+                    mc = call_re.match(line)
+                    if mc:
+                        callee = mc.group(1)
+                        if callee != cur_fn:
+                            graph[cur_fn].add(callee)
+
+    def reachable(root, skip_boot_only=()):
+        seen = set()
+        stack = [c for c in graph.get(root, ()) if c not in skip_boot_only]
+        while stack:
+            fn = stack.pop()
+            if fn not in seen:
+                seen.add(fn)
+                stack.extend(graph.get(fn, ()))
+        return seen
+
+    # Boot-only init functions executed in main() BEFORE `EA = 1` enables interrupts
+    boot_ea0_inits = {
+        "_clock_and_ldo_init", "_gpio_init", "_check_boot_escape_hatch",
+        "_nvm_init", "_typer_init", "_timer2_init", "_usb_init",
+    }
+    main_reach = reachable("_main", skip_boot_only=boot_ea0_inits)
+    usb_reach  = reachable("_usb_isr")
+    t2_reach   = reachable("_timer2_isr")
+
+    overlap_usb = main_reach & usb_reach
+    overlap_t2  = main_reach & t2_reach
+    overlap_isr = usb_reach  & t2_reach
+
+    assert not overlap_usb, f"CRITICAL NON-REENTRANT ISR OVERLAP (_main vs _usb_isr): {sorted(overlap_usb)}"
+    assert not overlap_t2,  f"CRITICAL NON-REENTRANT ISR OVERLAP (_main vs _timer2_isr): {sorted(overlap_t2)}"
+    assert not overlap_isr, f"CRITICAL NON-REENTRANT ISR OVERLAP (_usb_isr vs _timer2_isr): {sorted(overlap_isr)}"
+    print(f"[sim] Verified 100% DISJOINT call graphs: _main({len(main_reach)} callees), _usb_isr({len(usb_reach)} callees), _timer2_isr({len(t2_reach)} callees)!")
+
+
 def main():
     ihx_path, jtag_hex_path, isp_bin_path = sys.argv[1:4]
     map_path = os.path.splitext(ihx_path)[0] + ".map"
@@ -62,6 +123,8 @@ def main():
     for forbidden in ("__gptrget", "__gptrput"):
         assert forbidden not in syms, f"Generic pointer helper {forbidden} linked — check pointer qualifiers!"
     print("[sim] Verified ZERO generic-pointer helpers (__gptrget/__gptrput completely eliminated!)")
+
+    verify_disjoint_isr_callgraph(os.path.dirname(ihx_path))
 
     for req in (
         "_main", "_usb_isr", "_timer2_isr", "_g_usb_isp_requested",
@@ -213,7 +276,101 @@ def main():
     assert "stop at 0x007b0a" in out4.lower(), f"Runtime g_usb_isp_requested did NOT reach 0x7B0A!\n{out4}"
     print("[sim]   PASS: Runtime USB ISP request cleanly exited main loop -> 0x7B00 -> 0x7B0A!")
 
-    print("[sim] ALL v2.4 PRE-FLASH SIMULATION, TIMING, DEBOUNCE & SAFETY CHECKS PASSED!")
+    # Test 6: Locked-state USB ISP [0x05, 0x75] firewall (F-01) + Password filter & Numpad PIN unlock (F-07)
+    print("[sim] Test 6: Locked-state USB ISP firewall + Untypeable-key filter + Numpad PIN unlock...")
+    trap_ret = 0x7B0A
+    lo_bp = trap_ret & 0xFF
+    hi_bp = (trap_ret >> 8) & 0xFF
+
+    def call_bounded(target_pc, dpl=None):
+        """Invoke target_pc with return address 0x7B0A (breakpointed) and bounded step count."""
+        cmds = [
+            "set memory sfr 0x81 0xb1",
+            f"set memory iram 0xb0 0x{lo_bp:02x}",
+            f"set memory iram 0xb1 0x{hi_bp:02x}",
+        ]
+        if dpl is not None:
+            cmds.append(f"set memory sfr 0x82 0x{dpl:02x}")
+        cmds += [
+            f"pc 0x{target_pc:04x}",
+            "step 6000",
+        ]
+        return cmds
+
+    t6_cmds = [
+        f"break 0x{usb_init_addr:04x}",
+        "run",
+        "del 1",
+        "step 4000",
+        "set memory sfr 0xa8 0x00",  # EA=0 for deterministic direct vector invocations
+        f"break 0x{trap_ret:04x}",
+        # 1. While UNLOCKED: send SET_REPORT(0x08, 0xD0, SEC_OP_SET_PASSWORD=2, len=5, save=0, ['1', Enter(0x28), '2', '3', '4'])
+        "set memory xram 0x1100 0x21 0x09 0x08 0x03 0x01 0x00 0x21 0x00",
+        "set memory sfr 0x92 0x10",  # USBIF1_SETUP
+        *call_bounded(0x003B),
+        "set memory xram 0x1100 0x08 0xd0 0x02 0x05 0x00 0x1e 0x28 0x1f",
+        "set memory sfr 0x9e 0x08",
+        "set memory sfr 0x93 0x10",  # USBIF2_OEP0 chunk 0
+        *call_bounded(0x003B),
+        "set memory xram 0x1100 0x20 0x21 0x00 0x00",
+        "set memory sfr 0x9e 0x04",
+        "set memory sfr 0x93 0x10",  # USBIF2_OEP0 short chunk 1 -> handle_vendor08_rx_isr
+        *call_bounded(0x003B),
+        "set memory sfr 0x93 0x01",  # USBIF2_IEP0 Status-IN ACK
+        *call_bounded(0x003B),
+        f"dump xram 0x{pwd_len_addr:04x} 0x{pwd_len_addr:04x}",
+
+        # 2. LOCK keyboard (g_kbd_locked = 1) and attempt runtime USB ISP jump [0x05, 0x75] -> MUST BE BLOCKED (0x00)!
+        f"set memory iram 0x{kbd_lock_addr:02x} 0x01",
+        "set memory xram 0x1100 0x21 0x09 0x05 0x03 0x01 0x00 0x06 0x00",
+        "set memory sfr 0x92 0x10",
+        *call_bounded(0x003B),
+        "set memory xram 0x1100 0x05 0x75 0x00 0x00 0x00 0x00",
+        "set memory sfr 0x9e 0x06",
+        "set memory sfr 0x93 0x10",
+        *call_bounded(0x003B),
+        "set memory sfr 0x93 0x01",
+        *call_bounded(0x003B),
+        f"dump iram 0x{isp_flag_addr:02x} 0x{isp_flag_addr:02x}",
+
+        # 3. Wrong Numpad PIN (KP_9 + Enter) -> MUST STAY LOCKED (0x01)!
+        *call_bounded(on_lkey_addr, 0x61),
+        *call_bounded(on_lkey_addr, 0x28),
+        f"dump iram 0x{kbd_lock_addr:02x} 0x{kbd_lock_addr:02x}",
+
+        # 4. Correct Numpad PIN (KP_1, KP_2, KP_3, KP_4 + KP_Enter) -> MUST UNLOCK (0x00)!
+        *call_bounded(on_lkey_addr, 0x59),
+        *call_bounded(on_lkey_addr, 0x5A),
+        *call_bounded(on_lkey_addr, 0x5B),
+        *call_bounded(on_lkey_addr, 0x5C),
+        *call_bounded(on_lkey_addr, 0x58),
+        f"dump iram 0x{kbd_lock_addr:02x} 0x{kbd_lock_addr:02x}",
+
+        # 5. Now that keyboard is UNLOCKED (0x00), repeat exact same USB ISP jump [0x05, 0x75] -> MUST ALLOW (0x01)!
+        "set memory xram 0x1100 0x21 0x09 0x05 0x03 0x01 0x00 0x06 0x00",
+        "set memory sfr 0x92 0x10",
+        *call_bounded(0x003B),
+        "set memory xram 0x1100 0x05 0x75 0x00 0x00 0x00 0x00",
+        "set memory sfr 0x9e 0x06",
+        "set memory sfr 0x93 0x10",
+        *call_bounded(0x003B),
+        "set memory sfr 0x93 0x01",
+        *call_bounded(0x003B),
+        f"dump iram 0x{isp_flag_addr:02x} 0x{isp_flag_addr:02x}",
+    ]
+    out6 = run_ucsim(ucsim, jtag_hex_path, t6_cmds)
+    m_plen = [int(x, 16) for x in re.findall(rf"^0x0*{pwd_len_addr:04x}\s+([0-9a-fA-F]{{2}})\s+\.", out6, re.M)]
+    m_ispf = [int(x, 16) for x in re.findall(rf"^0x0*{isp_flag_addr:02x}\s+([0-9a-fA-F]{{2}})\s+\.", out6, re.M)]
+    m_lock = [int(x, 16) for x in re.findall(rf"^0x0*{kbd_lock_addr:02x}\s+([0-9a-fA-F]{{2}})\s+\.", out6, re.M)]
+
+    assert m_plen == [4], f"Expected untypeable 0x28 filtered (pwd_len=[4]), got {m_plen}\n{out6}"
+    assert m_ispf == [0, 1], f"Expected USB ISP [0x05,0x75] [blocked=0 while locked, allowed=1 while unlocked], got {m_ispf}\n{out6}"
+    assert m_lock == [1, 0], f"Expected Numpad PIN [wrong->1, right->0], got {m_lock}\n{out6}"
+    print("[sim]   PASS: Untypeable Enter(0x28) filtered (pwd_len=4)!")
+    print("[sim]   PASS: Runtime USB ISP [0x05,0x75] BLOCKED while locked (0) and ALLOWED once unlocked (1)!")
+    print("[sim]   PASS: Wrong PIN kept keyboard LOCKED (1), and Numpad KP_1..KP_4 + KP_Enter UNLOCKED (0) top-row '1234'!")
+
+    print("[sim] ALL v2.4.1 PRE-FLASH SIMULATION, CALL-GRAPH, TIMING, DEBOUNCE & SECURITY CHECKS PASSED!")
 
 if __name__ == "__main__":
     main()

@@ -65,12 +65,12 @@ void rgb_load_preset(uint8_t idx)
     g_rgb_b = k_preset_rgb[k][2];
 }
 
-void rgb_set_zone_raw(uint8_t z, uint8_t r, uint8_t g, uint8_t b)
+void rgb_set_zone_from_globals(uint8_t z)
 {
     if (z < CHIMERA_RGB_ZONES) {
-        g_zone_r[z] = r;
-        g_zone_g[z] = g;
-        g_zone_b[z] = b;
+        g_zone_r[z] = g_rgb_r;
+        g_zone_g[z] = g_rgb_g;
+        g_zone_b[z] = g_rgb_b;
     }
 }
 
@@ -229,6 +229,13 @@ static void rgb_apply_feedback_overlays(void)
     }
 }
 
+static void scale_rgb_globals(uint8_t br)
+{
+    g_rgb_r = scale_u8(g_rgb_r, br);
+    g_rgb_g = scale_u8(g_rgb_g, br);
+    g_rgb_b = scale_u8(g_rgb_b, br);
+}
+
 static void rgb_compute_frame(void)
 {
     uint8_t i, br, tri;
@@ -246,39 +253,49 @@ static void rgb_compute_frame(void)
     case RGB_MODE_WAVE:
         for (i = 0u; i < CHIMERA_RGB_ZONES; i++) {
             color_wheel_load((uint8_t)(s_anim_phase + (uint8_t)(i * 10u)));
-            g_zone_r[i] = scale_u8(g_rgb_r, br);
-            g_zone_g[i] = scale_u8(g_rgb_g, br);
-            g_zone_b[i] = scale_u8(g_rgb_b, br);
+            scale_rgb_globals(br);
+            g_zone_r[i] = g_rgb_r;
+            g_zone_g[i] = g_rgb_g;
+            g_zone_b[i] = g_rgb_b;
         }
         break;
 
     case RGB_MODE_STATIC:
-        fill_all_zones(scale_u8(g_rgb_cfg.static_r, br),
-                       scale_u8(g_rgb_cfg.static_g, br),
-                       scale_u8(g_rgb_cfg.static_b, br));
+        g_rgb_r = g_rgb_cfg.static_r;
+        g_rgb_g = g_rgb_cfg.static_g;
+        g_rgb_b = g_rgb_cfg.static_b;
+        scale_rgb_globals(br);
+        fill_all_zones(g_rgb_r, g_rgb_g, g_rgb_b);
         break;
 
     case RGB_MODE_BREATHE:
         tri = (s_anim_phase & 0x80u) ? (uint8_t)(255u - ((s_anim_phase & 0x7Fu) << 1))
                                      : (uint8_t)((s_anim_phase & 0x7Fu) << 1);
-        fill_all_zones((uint8_t)(((uint16_t)scale_u8(g_rgb_cfg.static_r, br) * tri) >> 8),
-                       (uint8_t)(((uint16_t)scale_u8(g_rgb_cfg.static_g, br) * tri) >> 8),
-                       (uint8_t)(((uint16_t)scale_u8(g_rgb_cfg.static_b, br) * tri) >> 8));
+        g_rgb_r = g_rgb_cfg.static_r;
+        g_rgb_g = g_rgb_cfg.static_g;
+        g_rgb_b = g_rgb_cfg.static_b;
+        scale_rgb_globals(br);
+        fill_all_zones((uint8_t)(((uint16_t)g_rgb_r * tri) >> 8),
+                       (uint8_t)(((uint16_t)g_rgb_g * tri) >> 8),
+                       (uint8_t)(((uint16_t)g_rgb_b * tri) >> 8));
         break;
 
     case RGB_MODE_SPECTRUM:
         color_wheel_load(s_anim_phase);
-        fill_all_zones(scale_u8(g_rgb_r, br),
-                       scale_u8(g_rgb_g, br),
-                       scale_u8(g_rgb_b, br));
+        scale_rgb_globals(br);
+        fill_all_zones(g_rgb_r, g_rgb_g, g_rgb_b);
         break;
 
     case RGB_MODE_CUSTOM:
     default:
         for (i = 0u; i < CHIMERA_RGB_ZONES; i++) {
-            g_zone_r[i] = scale_u8(g_custom_r[i], br);
-            g_zone_g[i] = scale_u8(g_custom_g[i], br);
-            g_zone_b[i] = scale_u8(g_custom_b[i], br);
+            g_rgb_r = g_custom_r[i];
+            g_rgb_g = g_custom_g[i];
+            g_rgb_b = g_custom_b[i];
+            scale_rgb_globals(br);
+            g_zone_r[i] = g_rgb_r;
+            g_zone_g[i] = g_rgb_g;
+            g_zone_b[i] = g_rgb_b;
         }
         break;
     }
@@ -325,10 +342,11 @@ void rgb_load_custom_zones_from_flash(void)
         g_rgb_cfg.static_g   = flash_p[6];
         g_rgb_cfg.static_b   = flash_p[7];
         g_rgb_cfg.muted      = flash_p[8] ? 1u : 0u;
-        for (i = 0u; i < CHIMERA_RGB_ZONES; i++) {
-            g_custom_r[i] = flash_p[32u + i * 3u];
-            g_custom_g[i] = flash_p[33u + i * 3u];
-            g_custom_b[i] = flash_p[34u + i * 3u];
+        uint8_t off = 32u;
+        for (i = 0u; i < CHIMERA_RGB_ZONES; i++, off = (uint8_t)(off + 3u)) {
+            g_custom_r[i] = flash_p[off];
+            g_custom_g[i] = flash_p[(uint8_t)(off + 1u)];
+            g_custom_b[i] = flash_p[(uint8_t)(off + 2u)];
         }
         s_dirty = 1u;
     } else {
@@ -382,6 +400,12 @@ void rgb_tick_20ms(void)
     rgb_flush_if_dirty();
 }
 
+void rgb_refresh_now(void)
+{
+    rgb_compute_frame();
+    rgb_flush_now();
+}
+
 void rgb_mark_dirty(void)
 {
     s_dirty = 1u;
@@ -391,17 +415,18 @@ void rgb_mark_dirty(void)
 void rgb_save_custom_zones_to_flash(void)
 {
     const __code uint8_t *flash_p = (const __code uint8_t *)FLASH_RGB_ADDR;
-    uint8_t i;
+    uint8_t i, off;
     uint8_t diff = security_is_pwd_flash_diff();
 
     if (!diff) {
         if (flash_p[0] != 0xAAu || flash_p[16] != 0xA5u || flash_p[17] != 0x5Au) {
             diff = 1u;
         } else {
-            for (i = 0u; i < CHIMERA_RGB_ZONES; i++) {
-                if (flash_p[32u + i * 3u] != g_custom_r[i] ||
-                    flash_p[33u + i * 3u] != g_custom_g[i] ||
-                    flash_p[34u + i * 3u] != g_custom_b[i]) {
+            off = 32u;
+            for (i = 0u; i < CHIMERA_RGB_ZONES; i++, off = (uint8_t)(off + 3u)) {
+                if (flash_p[off] != g_custom_r[i] ||
+                    flash_p[(uint8_t)(off + 1u)] != g_custom_g[i] ||
+                    flash_p[(uint8_t)(off + 2u)] != g_custom_b[i]) {
                     diff = 1u;
                     break;
                 }
@@ -420,11 +445,11 @@ void rgb_save_custom_zones_to_flash(void)
     ssp_write_byte(FLASH_RGB_ADDR + 16u, 0xA5u);
     ssp_write_byte(FLASH_RGB_ADDR + 17u, 0x5Au);
 
-    for (i = 0u; i < CHIMERA_RGB_ZONES; i++) {
-        uint16_t base = (uint16_t)(FLASH_RGB_ADDR + 32u + (uint16_t)i * 3u);
-        ssp_write_byte(base + 0u, g_custom_r[i]);
-        ssp_write_byte(base + 1u, g_custom_g[i]);
-        ssp_write_byte(base + 2u, g_custom_b[i]);
+    off = 32u;
+    for (i = 0u; i < CHIMERA_RGB_ZONES; i++, off = (uint8_t)(off + 3u)) {
+        ssp_write_byte((uint16_t)(FLASH_RGB_ADDR + off), g_custom_r[i]);
+        ssp_write_byte((uint16_t)(FLASH_RGB_ADDR + off + 1u), g_custom_g[i]);
+        ssp_write_byte((uint16_t)(FLASH_RGB_ADDR + off + 2u), g_custom_b[i]);
     }
     security_write_pwd_to_sector36();
 }

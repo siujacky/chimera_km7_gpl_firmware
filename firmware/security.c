@@ -28,6 +28,18 @@ static __xdata uint8_t  s_try_kc[SECURITY_PWD_MAX];
 static __xdata uint8_t  s_try_len;
 static __xdata uint16_t s_blink_ms;
 
+/* Main-loop helper (NOT called from ISR) to canonicalize numpad digits */
+static uint8_t norm_numpad_main(uint8_t v)
+{
+    if (v >= 0x59u && v <= 0x61u) {
+        return (uint8_t)(v - 0x3Bu);
+    }
+    return (v == 0x62u) ? 0x27u : v;
+}
+
+#define IS_FORBIDDEN_PWD_KC(v) \
+    ((v) < 0x04u || (v) >= 0xE0u || (v) == 0x28u || (v) == 0x29u || (v) == 0x2Au || (v) == 0x58u)
+
 static uint8_t calc_pwd_checksum(uint8_t len, const __xdata uint8_t *buf)
 {
     uint8_t i;
@@ -59,20 +71,25 @@ void security_reset_defaults(void)
 void security_load_pwd_from_flash(void)
 {
     const __code uint8_t *p = (const __code uint8_t *)FLASH_PWD_ADDR;
-    uint8_t len, i, acc;
+    uint8_t len, i;
 
     if (p[0] == 0x50u && p[1] == 0x57u && p[2] <= SECURITY_PWD_MAX) {
         len = p[2];
-        acc = (uint8_t)(0x5Au ^ len);
         for (i = 0u; i < SECURITY_PWD_MAX; i++) {
-            uint8_t v = (i < len) ? p[4u + i] : 0u;
-            acc = (uint8_t)((acc + v) ^ (uint8_t)(i * 13u + 7u));
+            s_pwd_kc[i] = (i < len) ? p[4u + i] : 0u;
         }
-        if (acc == p[3]) {
-            g_sec_pwd_len = len;
-            for (i = 0u; i < SECURITY_PWD_MAX; i++) {
-                s_pwd_kc[i] = (i < len) ? p[4u + i] : 0u;
+        if (calc_pwd_checksum(len, s_pwd_kc) == p[3]) {
+            uint8_t norm_len = 0u;
+            for (i = 0u; i < len; i++) {
+                uint8_t nkc = norm_numpad_main(s_pwd_kc[i]);
+                if (!IS_FORBIDDEN_PWD_KC(nkc)) {
+                    s_pwd_kc[norm_len++] = nkc;
+                }
             }
+            for (i = norm_len; i < SECURITY_PWD_MAX; i++) {
+                s_pwd_kc[i] = 0u;
+            }
+            g_sec_pwd_len = norm_len;
             return;
         }
     }
@@ -157,8 +174,8 @@ uint8_t security_led_override_mask(void)
 
 void security_set_password_from_host(const __xdata uint8_t *kcs, uint8_t len)
 {
-    uint8_t i;
-    uint8_t valid_len = 0u;
+    static __xdata uint8_t i, valid_len, kc;
+    valid_len = 0u;
     if (g_kbd_locked) {
         return;
     }
@@ -166,8 +183,10 @@ void security_set_password_from_host(const __xdata uint8_t *kcs, uint8_t len)
         len = SECURITY_PWD_MAX;
     }
     for (i = 0u; i < SECURITY_PWD_MAX; i++) {
-        uint8_t kc = (i < len) ? kcs[i] : 0u;
-        if (i < len && kc >= 0x04u) {
+        kc = (i < len) ? kcs[i] : 0u;
+        if (kc >= 0x59u && kc <= 0x61u) { kc = (uint8_t)(kc - 0x3Bu); }
+        else if (kc == 0x62u) { kc = 0x27u; }
+        if (!IS_FORBIDDEN_PWD_KC(kc)) {
             s_pwd_kc[valid_len++] = kc;
         }
     }
@@ -175,7 +194,7 @@ void security_set_password_from_host(const __xdata uint8_t *kcs, uint8_t len)
         s_pwd_kc[i] = 0u;
     }
     g_sec_pwd_len = valid_len;
-    nvm_mark_dirty((uint8_t)(NVM_DIRTY_PASSWORD | NVM_DIRTY_SETTINGS));
+    g_nvm_dirty  |= (uint8_t)(NVM_DIRTY_PASSWORD | NVM_DIRTY_SETTINGS);
 }
 
 void security_lock_now(void)
@@ -291,6 +310,10 @@ void security_on_rec_key(uint8_t slot, uint8_t kc, uint8_t fn_down)
             }
             return;
         }
+        if (kc < 0x04u || kc >= 0xE0u) {
+            return;
+        }
+        kc = norm_numpad_main(kc);
         if (s_try_len < SECURITY_PWD_MAX) {
             s_try_kc[s_try_len++] = kc;
             rgb_preview_zone((uint8_t)(s_try_len % CHIMERA_RGB_ZONES), 180u, 0u, 255u);
@@ -341,6 +364,10 @@ void security_on_locked_key(uint8_t kc)
         return;
     }
 
+    if (kc < 0x04u || kc >= 0xE0u) {
+        return;
+    }
+    kc = norm_numpad_main(kc);
     if (s_try_len < SECURITY_PWD_MAX) {
         s_try_kc[s_try_len++] = kc;
     } else {

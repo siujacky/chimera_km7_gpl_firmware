@@ -32,10 +32,14 @@ volatile __xdata uint8_t g_usb_rgb_dirty;
 volatile __xdata uint8_t g_usb_rgb_flush_now;
 volatile __xdata uint8_t g_usb_ka_cfg_updated;
 volatile __xdata uint8_t g_usb_flash_op;
+volatile __xdata uint8_t g_usb_reset_seen;
+volatile __xdata uint8_t g_usb_macro_changed;
+volatile __xdata uint8_t g_usb_locks_req;
 volatile __data  uint8_t g_status_flags;
 
 __xdata uint8_t g_last_boot_report[8];
 static __xdata uint8_t s_zero_buf[22];
+static __xdata uint8_t s_consumer_active;
 
 /* Interface 0 HID Report Descriptor (67 bytes: standard 6KRO boot keyboard) */
 static const __code uint8_t k_hid_desc_if0[67] = {
@@ -95,7 +99,7 @@ static const __code uint8_t k_dev_desc[18] = {
     8u,                       /* bMaxPacketSize0 = 8 */
     (uint8_t)(CHIMERA_VID & 0xFFu), (uint8_t)(CHIMERA_VID >> 8),
     (uint8_t)(CHIMERA_PID & 0xFFu), (uint8_t)(CHIMERA_PID >> 8),
-    0x40u, 0x02u,             /* bcdDevice 2.40 (1000Hz Eager + Lock + 10 Text Macros) */
+    0x41u, 0x02u,             /* bcdDevice 2.41 (1000Hz Eager + Lock + 10 Text Macros + Hardened) */
     1u, 2u, 3u,
     1u
 };
@@ -279,11 +283,11 @@ static void build_vendor08_tx(void)
 
     if (s_query_cmd == CMD08_GPL_GET_KEEPAWAKE) {
         const __xdata uint8_t *ka_raw = (const __xdata uint8_t *)&g_ka_cfg;
+        _Static_assert(sizeof(keepawake_cfg_t) == 15u, "keepawake_cfg_t must be 15 packed bytes");
         s_ep0_tx_buf[1] = CMD08_GPL_GET_KEEPAWAKE;
-        s_ep0_tx_buf[2] = ka_raw[0];
-        s_ep0_tx_buf[3] = ka_raw[1];
-        s_ep0_tx_buf[4] = ka_raw[2];
-        s_ep0_tx_buf[5] = ka_raw[3];
+        for (i = 0u; i < 4u; i++) {
+            s_ep0_tx_buf[2u + i] = ka_raw[i];
+        }
         for (i = 0u; i < 10u; i++) {
             s_ep0_tx_buf[6u + i] = ka_raw[5u + i];
         }
@@ -306,9 +310,15 @@ static void build_vendor08_tx(void)
         s_ep0_tx_buf[1] = CMD08_GPL_READ_ZONES;
         s_ep0_tx_buf[2] = z;
         while (count < 9u && z < CHIMERA_RGB_ZONES) {
-            *dst++ = g_zone_r[z];
-            *dst++ = g_zone_g[z];
-            *dst++ = g_zone_b[z];
+            if (s_query_arg2) {
+                *dst++ = g_custom_r[z];
+                *dst++ = g_custom_g[z];
+                *dst++ = g_custom_b[z];
+            } else {
+                *dst++ = g_zone_r[z];
+                *dst++ = g_zone_g[z];
+                *dst++ = g_zone_b[z];
+            }
             z++;
             count++;
         }
@@ -318,6 +328,7 @@ static void build_vendor08_tx(void)
     }
 
     if (s_query_cmd == CMD08_GPL_GET_SECURITY) {
+        const __xdata macro_slot_t *mp = g_macros;
         uint8_t rec_state = g_sec_rec_mode;
         if (rec_state == 0u && g_macro_rec_state != 0u) {
             rec_state = (uint8_t)(2u + g_macro_rec_state);
@@ -327,11 +338,11 @@ static void build_vendor08_tx(void)
         s_ep0_tx_buf[3] = g_sec_pwd_len;
         s_ep0_tx_buf[4] = g_sec_lock_slot;
         s_ep0_tx_buf[5] = g_sec_lock_use_fn ? 1u : 0u;
-        s_ep0_tx_buf[6] = macro_count_used();
+        s_ep0_tx_buf[6] = g_macro_used_count;
         s_ep0_tx_buf[7] = rec_state;
-        for (i = 0u; i < MACRO_SLOTS; i++) {
-            s_ep0_tx_buf[8u + i]  = g_macros[i].trigger_kc;
-            s_ep0_tx_buf[18u + i] = g_macros[i].len;
+        for (i = 0u; i < MACRO_SLOTS; i++, mp++) {
+            s_ep0_tx_buf[8u + i]  = mp->trigger_kc;
+            s_ep0_tx_buf[18u + i] = mp->len;
         }
         s_query_cmd = 0u;
         return;
@@ -344,9 +355,10 @@ static void build_vendor08_tx(void)
         s_ep0_tx_buf[2] = idx;
         s_ep0_tx_buf[3] = off;
         if (idx < MACRO_SLOTS) {
-            uint8_t tot = g_macros[idx].len;
+            const __xdata macro_slot_t *ms = &g_macros[idx];
+            uint8_t tot = ms->len;
             uint8_t cnt = 0u;
-            s_ep0_tx_buf[4] = g_macros[idx].trigger_kc;
+            s_ep0_tx_buf[4] = ms->trigger_kc;
             s_ep0_tx_buf[5] = tot;
             if (off < tot) {
                 cnt = (uint8_t)(tot - off);
@@ -354,7 +366,7 @@ static void build_vendor08_tx(void)
                     cnt = MACRO_CHUNK_MAX;
                 }
                 for (i = 0u; i < cnt; i++) {
-                    s_ep0_tx_buf[7u + i] = g_macros[idx].text[(uint8_t)(off + i)];
+                    s_ep0_tx_buf[7u + i] = ms->text[(uint8_t)(off + i)];
                 }
             }
             s_ep0_tx_buf[6] = cnt;
@@ -376,10 +388,17 @@ static void build_vendor08_tx(void)
     s_ep0_tx_buf[10] = g_rgb_cfg.static_r;
     s_ep0_tx_buf[11] = g_rgb_cfg.static_g;
     s_ep0_tx_buf[12] = g_rgb_cfg.static_b;
-    s_ep0_tx_buf[13] = (uint8_t)(g_status_flags | STATUS_FLAG_GPL_FIRMWARE |
-                                 (g_rgb_cfg.muted ? STATUS_FLAG_LED_MUTED : 0u) |
-                                 (g_nvm_dirty ? STATUS_FLAG_NVM_DIRTY : 0u) |
-                                 (g_kbd_locked ? STATUS_FLAG_KBD_LOCKED : 0u));
+    {
+        uint8_t st_flags = g_status_flags;
+        if (g_usb_locks_req & 0x80u) {
+            st_flags = (uint8_t)((st_flags & (uint8_t)~(STATUS_FLAG_WIN_LOCK | STATUS_FLAG_WASD_SWAP)) |
+                                 (g_usb_locks_req & (uint8_t)(STATUS_FLAG_WIN_LOCK | STATUS_FLAG_WASD_SWAP)));
+        }
+        s_ep0_tx_buf[13] = (uint8_t)(st_flags | STATUS_FLAG_GPL_FIRMWARE |
+                                     (g_rgb_cfg.muted ? STATUS_FLAG_LED_MUTED : 0u) |
+                                     (g_nvm_dirty ? STATUS_FLAG_NVM_DIRTY : 0u) |
+                                     (g_kbd_locked ? STATUS_FLAG_KBD_LOCKED : 0u));
+    }
     s_ep0_tx_buf[14] = 'G';
     s_ep0_tx_buf[15] = 'P';
     s_ep0_tx_buf[16] = 'L';
@@ -390,7 +409,7 @@ static void build_vendor08_tx(void)
     s_ep0_tx_buf[21] = g_rgb_edit_zone;
     s_ep0_tx_buf[22] = g_sec_lock_slot;
     s_ep0_tx_buf[23] = g_sec_pwd_len;
-    s_ep0_tx_buf[24] = macro_count_used();
+    s_ep0_tx_buf[24] = g_macro_used_count;
     s_ep0_tx_buf[25] = g_sec_lock_use_fn ? 1u : 0u;
 }
 
@@ -410,8 +429,9 @@ static void handle_vendor08_rx_isr(void)
 
     if (cmd == CMD08_GPL_READ_ZONES || cmd == CMD08_GPL_READ_KEYMAP ||
         cmd == CMD08_GPL_GET_KEEPAWAKE || cmd == CMD08_GPL_GET_SECURITY) {
-        s_query_cmd = cmd;
-        s_query_arg = s_ep0_rx_buf[2];
+        s_query_cmd  = cmd;
+        s_query_arg  = s_ep0_rx_buf[2];
+        s_query_arg2 = s_ep0_rx_buf[3];
         return;
     }
     if (cmd == CMD08_GPL_READ_MACRO) {
@@ -509,9 +529,9 @@ static void handle_vendor08_rx_isr(void)
     }
 
     if (cmd == CMD08_GPL_SET_LOCKS) {
-        g_status_flags &= (uint8_t)~(STATUS_FLAG_WIN_LOCK | STATUS_FLAG_WASD_SWAP);
-        if (s_ep0_rx_buf[2]) { g_status_flags |= STATUS_FLAG_WIN_LOCK; }
-        if (s_ep0_rx_buf[3]) { g_status_flags |= STATUS_FLAG_WASD_SWAP; }
+        g_usb_locks_req = (uint8_t)(0x80u |
+                                    (s_ep0_rx_buf[2] ? STATUS_FLAG_WIN_LOCK : 0u) |
+                                    (s_ep0_rx_buf[3] ? STATUS_FLAG_WASD_SWAP : 0u));
         g_rgb_cfg.muted = s_ep0_rx_buf[4] ? 1u : 0u;
         if (s_ep0_rx_buf[5] < CHIMERA_RGB_ZONES) {
             g_rgb_edit_zone = s_ep0_rx_buf[5];
@@ -542,6 +562,7 @@ static void handle_vendor08_rx_isr(void)
     }
 
     if (cmd == CMD08_GPL_SET_KEEPAWAKE) {
+        /* Clamped before next 1ms tick in main() via g_usb_ka_cfg_updated -> keepawake_on_cfg_updated() */
         __xdata uint8_t *ka_raw = (__xdata uint8_t *)&g_ka_cfg;
         ka_raw[0] = (uint8_t)(s_ep0_rx_buf[2] & 0x07u);
         ka_raw[1] = s_ep0_rx_buf[3];
@@ -580,6 +601,8 @@ static void handle_vendor08_rx_isr(void)
     }
 
     if (cmd == CMD08_GPL_WRITE_MACRO) {
+        static __xdata macro_slot_t * __xdata ms;
+        static __xdata macro_slot_t * __xdata mp;
         idx = s_ep0_rx_buf[2];
         off = s_ep0_rx_buf[3];
         tk  = s_ep0_rx_buf[4];
@@ -588,20 +611,50 @@ static void handle_vendor08_rx_isr(void)
         if (idx >= MACRO_SLOTS || tot > MACRO_TEXT_MAX || cnt > MACRO_CHUNK_MAX) {
             return;
         }
-        if (off == 0u) {
+        ms = &g_macros[idx];
+        if (tot == 0u || tk == 0u) {
+            if (off != 0u) {
+                return;
+            }
+            ms->trigger_kc = 0u;
+            ms->len        = 0u;
             for (i = 0u; i < MACRO_TEXT_MAX; i++) {
-                g_macros[idx].text[i] = 0u;
+                ms->text[i] = 0u;
+            }
+        } else {
+            if (MACRO_IS_RESERVED_KC(tk) || cnt == 0u ||
+                off >= tot || (uint16_t)off + (uint16_t)cnt > (uint16_t)tot) {
+                return;
+            }
+            if (off == 0u) {
+                ms->trigger_kc = 0u;
+                ms->len        = 0u;
+                for (i = 0u; i < MACRO_TEXT_MAX; i++) {
+                    ms->text[i] = 0u;
+                }
+            }
+            for (i = 0u; i < cnt; i++) {
+                ms->text[(uint8_t)(off + i)] = s_ep0_rx_buf[7u + i];
+            }
+            if ((uint16_t)off + (uint16_t)cnt >= (uint16_t)tot) {
+                ms->trigger_kc = tk;
+                ms->len        = tot;
             }
         }
-        g_macros[idx].trigger_kc = (tot > 0u) ? tk : 0u;
-        g_macros[idx].len        = (tk != 0u) ? tot : 0u;
-        for (i = 0u; i < cnt; i++) {
-            z = (uint8_t)(off + i);
-            if (z < MACRO_TEXT_MAX) {
-                g_macros[idx].text[z] = s_ep0_rx_buf[7u + i];
+        cnt = 0u;
+        mp  = g_macros;
+        for (i = 0u; i < MACRO_SLOTS; i++, mp++) {
+            if (off == 0u && tot > 0u && tk != 0u && i != idx && mp->trigger_kc == tk) {
+                mp->trigger_kc = 0u;
+                mp->len        = 0u;
+            }
+            if (mp->trigger_kc != 0u && mp->len > 0u) {
+                cnt++;
             }
         }
-        g_nvm_dirty |= NVM_DIRTY_MACROS;
+        g_macro_used_count  = cnt;
+        g_usb_macro_changed = 1u;
+        g_nvm_dirty        |= NVM_DIRTY_MACROS;
         if (s_ep0_rx_buf[31]) {
             g_usb_flash_op = 1u;
         }
@@ -708,6 +761,8 @@ static void handle_setup_packet(void)
         case 0x09u: /* SET_CONFIGURATION */
             if (!dir_in && recip == 0x00u) {
                 g_usb_configured = (wValL == 1u) ? 1u : 0u;
+                g_usb_reset_seen = 1u;
+                s_consumer_active = 0u;
                 EP1CON = 0u;
                 EP2CON = 0u;
                 ep0_ack_status_in();
@@ -803,6 +858,7 @@ static void handle_setup_packet(void)
             if (!dir_in) {
                 if (wIdxL == 0u) {
                     g_usb_boot_protocol = (wValL == 0u) ? 1u : 0u;
+                    g_usb_reset_seen    = 1u;
                 }
                 ep0_ack_status_in();
                 return;
@@ -818,12 +874,16 @@ static void reset_usb_hw_and_state(void)
 {
     g_usb_configured    = 0u;
     g_usb_boot_protocol = 0u;
+    g_usb_leds          = 0u;
+    g_usb_reset_seen    = 1u;
     s_ep0_stage         = EP0_IDLE;
     s_pending_addr      = 0u;
     s_addr_pending      = 0u;
     s_isp_after_ack     = 0u;
+    s_idle_rate         = 0u;
     s_out_target        = OUT_TARGET_NONE;
     s_query_cmd         = 0u;
+    s_consumer_active   = 0u;
 
     USBADDR = 0u;
     USBIF1  = 0u;
@@ -846,6 +906,8 @@ void usb_init(void)
     g_usb_rgb_flush_now  = 0u;
     g_usb_ka_cfg_updated = 0u;
     g_usb_flash_op       = 0u;
+    g_usb_macro_changed  = 0u;
+    g_usb_locks_req      = 0u;
     for (i = 0u; i < 8u; i++) {
         g_last_boot_report[i] = 0u;
     }
@@ -917,7 +979,8 @@ void usb_isr(void) __interrupt(INT_VEC_USB)
                 if (s_out_target == OUT_TARGET_LED && s_out_got >= 1u) {
                     g_usb_leds = s_ep0_rx_buf[0];
                 } else if (s_out_target == OUT_TARGET_ISP05 && s_out_got >= 2u) {
-                    if (s_ep0_rx_buf[0] == REPORT_ID_ISP &&
+                    if (!g_kbd_locked &&
+                        s_ep0_rx_buf[0] == REPORT_ID_ISP &&
                         s_ep0_rx_buf[1] == ISP_CMD_ENTER_BOOTLOADER) {
                         s_isp_after_ack = 1u;
                     }
@@ -985,6 +1048,9 @@ uint8_t usb_try_send_ep2_report(const __xdata uint8_t *buf, uint8_t len)
     if (EP2CON & EPCON_IEPRDY) {
         return 0u;
     }
+    if (len >= 3u && buf[0] == REPORT_ID_CONSUMER) {
+        s_consumer_active = (buf[1] != 0u || buf[2] != 0u) ? 1u : 0u;
+    }
     for (i = 0u; i < len; i++) {
         EP2_IN_BUF[i] = buf[i];
     }
@@ -993,10 +1059,10 @@ uint8_t usb_try_send_ep2_report(const __xdata uint8_t *buf, uint8_t len)
     return 1u;
 }
 
-void usb_send_boot_kbd(const __xdata uint8_t *report8)
+static void usb_send_boot_kbd(const __xdata uint8_t *report8)
 {
     uint16_t wait_loops = 0u;
-    while (!usb_try_send_boot_kbd(report8) && wait_loops < 2500u) {
+    while (!usb_try_send_boot_kbd(report8) && wait_loops < 8000u) {
         wdt_kick();
         wait_loops++;
     }
@@ -1005,7 +1071,7 @@ void usb_send_boot_kbd(const __xdata uint8_t *report8)
 void usb_send_ep2_report(const __xdata uint8_t *buf, uint8_t len)
 {
     uint16_t wait_loops = 0u;
-    while (!usb_try_send_ep2_report(buf, len) && wait_loops < 2500u) {
+    while (!usb_try_send_ep2_report(buf, len) && wait_loops < 8000u) {
         wdt_kick();
         wait_loops++;
     }
@@ -1023,6 +1089,8 @@ void usb_release_all_hid(void)
     usb_send_boot_kbd(s_zero_buf);
     s_zero_buf[0] = REPORT_ID_NKRO;
     usb_send_ep2_report(s_zero_buf, 22u);
-    s_zero_buf[0] = REPORT_ID_CONSUMER;
-    usb_send_ep2_report(s_zero_buf, 3u);
+    if (s_consumer_active) {
+        s_zero_buf[0] = REPORT_ID_CONSUMER;
+        usb_send_ep2_report(s_zero_buf, 3u);
+    }
 }

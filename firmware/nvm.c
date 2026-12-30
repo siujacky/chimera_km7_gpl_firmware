@@ -225,14 +225,20 @@ void nvm_write_journal_only(void)
 
 void nvm_save_all(void)
 {
+    __bit saved_ea;
     if (g_kbd_locked) {
         return;
     }
+    /* Clear dirty mask atomically BEFORE ~20ms SSP writes so mid-save USB edits stay dirty */
+    saved_ea    = EA;
+    EA          = 0;
+    g_nvm_dirty = 0u;
+    EA          = saved_ea;
+
     keymap_save_to_flash();
     macro_save_to_flash();
     rgb_save_custom_zones_to_flash(); /* Also commits Password Vault @ 0x6C80 */
     nvm_write_journal_only();
 
-    g_nvm_dirty = 0u;
     rgb_flash_banner(0u, 255u, 60u, 2u); /* Bright Green x2 = All Saved to EEPROM */
 }

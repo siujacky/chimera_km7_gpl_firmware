@@ -37,7 +37,8 @@ static __xdata uint16_t s_mpulse_rem;
 static __xdata uint8_t  s_mpulse_ms;
 
 static __xdata uint8_t  s_npulse_active;
-static __xdata uint16_t s_npulse_ms;
+static __xdata uint8_t  s_npulse_sub;
+static __xdata uint8_t  s_npulse_step;
 
 static __xdata uint8_t  s_mcol_idx;
 static __xdata uint8_t  s_ncol_idx;
@@ -177,7 +178,8 @@ void keepawake_start_numlock_pulse(void)
         return;
     }
     s_npulse_active = 1u;
-    s_npulse_ms     = 0u;
+    s_npulse_sub    = 0u;
+    s_npulse_step   = 0u;
     rgb_mark_dirty();
 }
 
@@ -369,12 +371,13 @@ void keepawake_tick_1ms(void)
     }
 
     if (s_npulse_active) {
-        s_npulse_ms++;
-        if ((s_npulse_ms % 100u) == 0u) {
-            rgb_mark_dirty();
-        }
-        if (s_npulse_ms >= 600u) {
-            s_npulse_active = 0u;
+        s_npulse_sub++;
+        if (s_npulse_sub >= 100u) {
+            s_npulse_sub = 0u;
+            s_npulse_step++;
+            if (s_npulse_step >= 6u) {
+                s_npulse_active = 0u;
+            }
             rgb_mark_dirty();
         }
     }
@@ -385,12 +388,16 @@ void keepawake_tick_1ms(void)
 
     s_ms_counter++;
     if (s_ms_counter >= 1000u) {
+        __bit saved_ea;
+        uint16_t next_cd;
         s_ms_counter = 0u;
         if ((g_ka_cfg.flags & KA_FLAG_MOUSE_EN) && g_usb_configured) {
             if (g_ka_mouse_cd_sec > 1u) {
-                g_ka_mouse_cd_sec--;
+                next_cd = (uint16_t)(g_ka_mouse_cd_sec - 1u);
+                saved_ea = EA; EA = 0; g_ka_mouse_cd_sec = next_cd; EA = saved_ea;
             } else {
-                g_ka_mouse_cd_sec = g_ka_cfg.mouse_interval_sec;
+                next_cd = g_ka_cfg.mouse_interval_sec;
+                saved_ea = EA; EA = 0; g_ka_mouse_cd_sec = next_cd; EA = saved_ea;
                 if (!s_demo_active && !s_mpulse_active) {
                     keepawake_start_mouse_pulse();
                 }
@@ -398,9 +405,11 @@ void keepawake_tick_1ms(void)
         }
         if ((g_ka_cfg.flags & KA_FLAG_NUMLOCK_EN) && g_usb_configured && !typer_is_active()) {
             if (g_ka_numlock_cd_sec > 1u) {
-                g_ka_numlock_cd_sec--;
+                next_cd = (uint16_t)(g_ka_numlock_cd_sec - 1u);
+                saved_ea = EA; EA = 0; g_ka_numlock_cd_sec = next_cd; EA = saved_ea;
             } else {
-                g_ka_numlock_cd_sec = g_ka_cfg.numlock_interval_sec;
+                next_cd = g_ka_cfg.numlock_interval_sec;
+                saved_ea = EA; EA = 0; g_ka_numlock_cd_sec = next_cd; EA = saved_ea;
                 keepawake_start_numlock_pulse();
             }
         }
@@ -412,8 +421,13 @@ uint8_t keepawake_inject_numlock_pressed(void)
     if (!s_npulse_active || g_kbd_locked) {
         return 0u;
     }
-    return ((s_npulse_ms >= 1u && s_npulse_ms <= 60u) ||
-            (s_npulse_ms >= 140u && s_npulse_ms <= 200u)) ? 1u : 0u;
+    if (s_npulse_step == 0u) {
+        return (s_npulse_sub >= 1u && s_npulse_sub <= 60u) ? 1u : 0u;
+    }
+    if (s_npulse_step == 1u) {
+        return (s_npulse_sub >= 40u) ? 1u : 0u;
+    }
+    return 0u;
 }
 
 uint8_t keepawake_numlock_led_state(void)
@@ -421,7 +435,7 @@ uint8_t keepawake_numlock_led_state(void)
     if (!s_npulse_active) {
         return 0u;
     }
-    return (((uint8_t)(s_npulse_ms / 100u) & 1u) == 0u) ? 3u : 2u;
+    return ((s_npulse_step & 1u) == 0u) ? 3u : 2u;
 }
 
 void keepawake_apply_rgb_overlay(void)
@@ -429,32 +443,40 @@ void keepawake_apply_rgb_overlay(void)
     uint8_t mz = g_ka_cfg.mouse_led_zone;
     uint8_t nz = g_ka_cfg.numlock_led_zone;
 
-    if (s_demo_active) {
-        if      (s_demo_leg == 0u) { rgb_set_zone_raw(mz, g_ka_cfg.mouse_led_r, g_ka_cfg.mouse_led_g, g_ka_cfg.mouse_led_b); }
-        else if (s_demo_leg == 1u) { rgb_set_zone_raw(mz, 0u, 255u, 220u); }
-        else if (s_demo_leg == 2u) { rgb_set_zone_raw(mz, 255u, 220u, 0u); }
-        else                       { rgb_set_zone_raw(mz, 255u, 255u, 255u); }
-    } else if (s_mpulse_active) {
-        if (s_mpulse_phase == 0u || s_mpulse_phase == 3u) {
-            rgb_set_zone_raw(mz, g_ka_cfg.mouse_led_r, g_ka_cfg.mouse_led_g, g_ka_cfg.mouse_led_b);
+    if (s_demo_active || s_mpulse_active || (g_ka_cfg.flags & KA_FLAG_MOUSE_EN)) {
+        if (s_demo_active) {
+            if      (s_demo_leg == 0u) { g_rgb_r = g_ka_cfg.mouse_led_r; g_rgb_g = g_ka_cfg.mouse_led_g; g_rgb_b = g_ka_cfg.mouse_led_b; }
+            else if (s_demo_leg == 1u) { g_rgb_r = 0u;   g_rgb_g = 255u; g_rgb_b = 220u; }
+            else if (s_demo_leg == 2u) { g_rgb_r = 255u; g_rgb_g = 220u; g_rgb_b = 0u; }
+            else                       { g_rgb_r = 255u; g_rgb_g = 255u; g_rgb_b = 255u; }
+        } else if (s_mpulse_active) {
+            if (s_mpulse_phase == 0u || s_mpulse_phase == 3u) {
+                g_rgb_r = g_ka_cfg.mouse_led_r; g_rgb_g = g_ka_cfg.mouse_led_g; g_rgb_b = g_ka_cfg.mouse_led_b;
+            } else {
+                g_rgb_r = (uint8_t)(255u - g_ka_cfg.mouse_led_r);
+                g_rgb_g = 255u;
+                g_rgb_b = (uint8_t)(255u - g_ka_cfg.mouse_led_b);
+            }
         } else {
-            rgb_set_zone_raw(mz, (uint8_t)(255u - g_ka_cfg.mouse_led_r), 255u, (uint8_t)(255u - g_ka_cfg.mouse_led_b));
+            g_rgb_r = (uint8_t)(g_ka_cfg.mouse_led_r >> 2);
+            g_rgb_g = (uint8_t)(g_ka_cfg.mouse_led_g >> 2);
+            g_rgb_b = (uint8_t)(g_ka_cfg.mouse_led_b >> 2);
         }
-    } else if (g_ka_cfg.flags & KA_FLAG_MOUSE_EN) {
-        rgb_set_zone_raw(mz, (uint8_t)(g_ka_cfg.mouse_led_r >> 2),
-                         (uint8_t)(g_ka_cfg.mouse_led_g >> 2),
-                         (uint8_t)(g_ka_cfg.mouse_led_b >> 2));
+        rgb_set_zone_from_globals(mz);
     }
 
-    if (s_npulse_active) {
-        if ((((uint8_t)(s_npulse_ms / 100u)) & 1u) == 0u) {
-            rgb_set_zone_raw(nz, g_ka_cfg.numlock_led_r, g_ka_cfg.numlock_led_g, g_ka_cfg.numlock_led_b);
+    if (s_npulse_active || (g_ka_cfg.flags & KA_FLAG_NUMLOCK_EN)) {
+        if (s_npulse_active) {
+            if ((s_npulse_step & 1u) == 0u) {
+                g_rgb_r = g_ka_cfg.numlock_led_r; g_rgb_g = g_ka_cfg.numlock_led_g; g_rgb_b = g_ka_cfg.numlock_led_b;
+            } else {
+                g_rgb_r = 0u; g_rgb_g = 0u; g_rgb_b = 0u;
+            }
         } else {
-            rgb_set_zone_raw(nz, 0u, 0u, 0u);
+            g_rgb_r = (uint8_t)(g_ka_cfg.numlock_led_r >> 2);
+            g_rgb_g = (uint8_t)(g_ka_cfg.numlock_led_g >> 2);
+            g_rgb_b = (uint8_t)(g_ka_cfg.numlock_led_b >> 2);
         }
-    } else if (g_ka_cfg.flags & KA_FLAG_NUMLOCK_EN) {
-        rgb_set_zone_raw(nz, (uint8_t)(g_ka_cfg.numlock_led_r >> 2),
-                         (uint8_t)(g_ka_cfg.numlock_led_g >> 2),
-                         (uint8_t)(g_ka_cfg.numlock_led_b >> 2));
+        rgb_set_zone_from_globals(nz);
     }
 }

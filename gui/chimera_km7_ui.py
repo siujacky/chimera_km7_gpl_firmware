@@ -60,6 +60,7 @@ SECURITY_PWD_MAX        = 16
 MACRO_SLOTS             = 10
 MACRO_TEXT_MAX          = 96
 MACRO_CHUNK_MAX         = 24
+RESERVED_MACRO_KCS      = {0x29, 0x2B, 0x16, 0x15, 0x4C, 0x2D, 0x2E}
 
 KA_FLAG_MOUSE_EN   = 1 << 0
 KA_FLAG_NUMLOCK_EN = 1 << 1
@@ -90,7 +91,7 @@ KEY_TABLE = [
     ("ENTER", 0, 0x28), ("ESC", 0, 0x29), ("BACKSPACE", 0, 0x2A), ("TAB", 0, 0x2B),
     ("SPACE", 0, 0x2C), ("MINUS", 0, 0x2D), ("EQUAL", 0, 0x2E),
     ("LBRACKET", 0, 0x2F), ("RBRACKET", 0, 0x30), ("BACKSLASH", 0, 0x31),
-    ("SEMICOLON", 0, 0x33), ("QUOTE", 0, 0x34), ("GRAVE", 0, 0x35),
+    ("NONUS_HASH", 0, 0x32), ("SEMICOLON", 0, 0x33), ("QUOTE", 0, 0x34), ("GRAVE", 0, 0x35),
     ("COMMA", 0, 0x36), ("DOT", 0, 0x37), ("SLASH", 0, 0x38), ("CAPSLOCK", 0, 0x39),
     ("F1", 0, 0x3A), ("F2", 0, 0x3B), ("F3", 0, 0x3C), ("F4", 0, 0x3D),
     ("F5", 0, 0x3E), ("F6", 0, 0x3F), ("F7", 0, 0x40), ("F8", 0, 0x41),
@@ -104,7 +105,9 @@ KEY_TABLE = [
     ("KP_1", 0, 0x59), ("KP_2", 0, 0x5A), ("KP_3", 0, 0x5B),
     ("KP_4", 0, 0x5C), ("KP_5", 0, 0x5D), ("KP_6", 0, 0x5E),
     ("KP_7", 0, 0x5F), ("KP_8", 0, 0x60), ("KP_9", 0, 0x61),
-    ("KP_0", 0, 0x62), ("KP_DOT", 0, 0x63), ("APP", 0, 0x65),
+    ("KP_0", 0, 0x62), ("KP_DOT", 0, 0x63), ("NONUS_BSLASH", 0, 0x64), ("APP", 0, 0x65),
+    ("KP_COMMA", 0, 0x85), ("RO", 0, 0x87), ("YEN", 0, 0x89),
+    ("LANG1", 0, 0x90), ("LANG2", 0, 0x91),
     ("LCTRL", 0x01, 0), ("LSHIFT", 0x02, 0), ("LALT", 0x04, 0), ("LWIN", 0x08, 0),
     ("RCTRL", 0x10, 0), ("RSHIFT", 0x20, 0), ("RALT", 0x40, 0), ("RWIN", 0x80, 0),
 ]
@@ -186,7 +189,10 @@ class ChimeraDevice:
                 pass
             self._fd = None
         if sys.platform == "win32":
+            from ctypes import wintypes
             k32 = ctypes.windll.kernel32
+            k32.CloseHandle.argtypes = [wintypes.HANDLE]
+            k32.CloseHandle.restype = wintypes.BOOL
             for h in (self._win_h08, self._win_h05):
                 if h:
                     k32.CloseHandle(h)
@@ -275,12 +281,44 @@ class ChimeraDevice:
             ]
 
         guid = GUID()
+        INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+
+        # Explicit 64-bit clean Win32 signatures (prevents 32-bit c_int handle truncation!)
+        hid.HidD_GetHidGuid.argtypes = [ctypes.POINTER(GUID)]
+        hid.HidD_GetHidGuid.restype = None
+        hid.HidD_GetAttributes.argtypes = [wintypes.HANDLE, ctypes.POINTER(HIDD_ATTRIBUTES)]
+        hid.HidD_GetAttributes.restype = wintypes.BOOL
+        hid.HidD_GetPreparsedData.argtypes = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_void_p)]
+        hid.HidD_GetPreparsedData.restype = wintypes.BOOL
+        hid.HidD_FreePreparsedData.argtypes = [ctypes.c_void_p]
+        hid.HidD_FreePreparsedData.restype = wintypes.BOOL
+        hid.HidP_GetCaps.argtypes = [ctypes.c_void_p, ctypes.POINTER(HIDP_CAPS)]
+        hid.HidP_GetCaps.restype = wintypes.LONG
+        hid.HidD_SetFeature.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.ULONG]
+        hid.HidD_SetFeature.restype = wintypes.BOOL
+        hid.HidD_GetFeature.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.ULONG]
+        hid.HidD_GetFeature.restype = wintypes.BOOL
+
+        setupapi.SetupDiGetClassDevsW.argtypes = [ctypes.POINTER(GUID), wintypes.LPCWSTR, wintypes.HWND, wintypes.DWORD]
+        setupapi.SetupDiGetClassDevsW.restype = wintypes.HANDLE
+        setupapi.SetupDiEnumDeviceInterfaces.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.POINTER(GUID), wintypes.DWORD, ctypes.POINTER(SP_DEVICE_INTERFACE_DATA)]
+        setupapi.SetupDiEnumDeviceInterfaces.restype = wintypes.BOOL
+        setupapi.SetupDiGetDeviceInterfaceDetailW.argtypes = [wintypes.HANDLE, ctypes.POINTER(SP_DEVICE_INTERFACE_DATA), ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+        setupapi.SetupDiGetDeviceInterfaceDetailW.restype = wintypes.BOOL
+        setupapi.SetupDiDestroyDeviceInfoList.argtypes = [wintypes.HANDLE]
+        setupapi.SetupDiDestroyDeviceInfoList.restype = wintypes.BOOL
+
+        k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+        k32.CreateFileW.restype = wintypes.HANDLE
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        k32.CloseHandle.restype = wintypes.BOOL
+
         hid.HidD_GetHidGuid(ctypes.byref(guid))
         DIGCF_PRESENT = 0x02
         DIGCF_DEVICEINTERFACE = 0x10
         hinfo = setupapi.SetupDiGetClassDevsW(ctypes.byref(guid), None, None,
                                               DIGCF_PRESENT | DIGCF_DEVICEINTERFACE)
-        if hinfo == ctypes.c_void_p(-1).value:
+        if not hinfo or hinfo == INVALID_HANDLE_VALUE:
             raise RuntimeError("SetupDiGetClassDevsW failed")
 
         try:
@@ -302,7 +340,7 @@ class ChimeraDevice:
                 GENERIC_RW = 0x80000000 | 0x40000000
                 SHARE_RW   = 0x01 | 0x02
                 h = k32.CreateFileW(dev_path, GENERIC_RW, SHARE_RW, None, 3, 0, None)
-                if h == ctypes.c_void_p(-1).value:
+                if not h or h == INVALID_HANDLE_VALUE:
                     continue
                 attrs = HIDD_ATTRIBUTES(Size=ctypes.sizeof(HIDD_ATTRIBUTES))
                 if hid.HidD_GetAttributes(h, ctypes.byref(attrs)) and attrs.VendorID == CHIMERA_VID and attrs.ProductID == CHIMERA_PID:
@@ -311,11 +349,11 @@ class ChimeraDevice:
                         caps = HIDP_CAPS()
                         hid.HidP_GetCaps(pp, ctypes.byref(caps))
                         hid.HidD_FreePreparsedData(pp)
-                        if caps.UsagePage == 0xFF00 and caps.FeatureReportByteLength == LEN_REPORT_08:
+                        if caps.UsagePage == 0xFF00 and caps.FeatureReportByteLength == LEN_REPORT_08 and not self._win_h08:
                             self._win_h08 = h
                             self.path = dev_path
                             continue
-                        if caps.UsagePage == 0xFF00 and caps.FeatureReportByteLength == LEN_REPORT_05:
+                        if caps.UsagePage == 0xFF00 and caps.FeatureReportByteLength == LEN_REPORT_05 and not self._win_h05:
                             self._win_h05 = h
                             continue
                 k32.CloseHandle(h)
@@ -323,6 +361,9 @@ class ChimeraDevice:
             setupapi.SetupDiDestroyDeviceInfoList(hinfo)
 
         if not self._win_h08:
+            if self._win_h05:
+                k32.CloseHandle(self._win_h05)
+                self._win_h05 = None
             raise RuntimeError("Chimera KM7 (3402:0301) vendor collection not found on Windows.")
 
     def set_feature(self, payload: bytes):
@@ -484,6 +525,25 @@ class ChimeraDevice:
         tx[6] = 1
         self.set_feature(tx)
 
+    def read_zones(self, custom_only: bool = False) -> list:
+        zones = [(0, 0, 0)] * 24
+        for start in (0, 9, 18):
+            tx = bytearray(LEN_REPORT_08)
+            tx[0] = REPORT_ID_VENDOR
+            tx[1] = CMD08_GPL_READ_ZONES
+            tx[2] = start
+            tx[3] = 1 if custom_only else 0
+            self.set_feature(tx)
+            rx = self.get_feature(REPORT_ID_VENDOR, LEN_REPORT_08)
+            if rx[1] != CMD08_GPL_READ_ZONES:
+                break
+            cnt = min(rx[3], 9)
+            for i in range(cnt):
+                z = rx[2] + i
+                if z < 24:
+                    zones[z] = (rx[4 + i * 3], rx[5 + i * 3], rx[6 + i * 3])
+        return zones
+
     def read_keymap(self):
         slots = []
         for start in range(0, 126, 7):
@@ -624,7 +684,8 @@ class ChimeraDevice:
         return {"idx": idx, "trigger_kc": tk, "text": raw[:tlen].decode("ascii", errors="replace")}
 
     def write_macro(self, idx: int, trigger_kc: int, text: str, save: bool = False):
-        raw = text.encode("ascii", errors="ignore")[:MACRO_TEXT_MAX]
+        norm = text.replace("\r\n", "\n").replace("\r", "\n")
+        raw = norm.encode("ascii", errors="ignore")[:MACRO_TEXT_MAX]
         if not raw or trigger_kc == 0:
             tx = bytearray(LEN_REPORT_08)
             tx[0] = REPORT_ID_VENDOR
@@ -635,6 +696,8 @@ class ChimeraDevice:
             if save:
                 time.sleep(0.045)
             return
+        if trigger_kc in RESERVED_MACRO_KCS:
+            raise ValueError(f"Fn + {key_label(0, trigger_kc)} is a reserved system shortcut")
         for off in range(0, len(raw), MACRO_CHUNK_MAX):
             chunk = raw[off : off + MACRO_CHUNK_MAX]
             is_last = (off + len(chunk) >= len(raw))
@@ -736,6 +799,8 @@ def run_cli(args):
             print("Sent Keyboard Lock command (type password + Enter on keyboard to unlock).")
         elif args.action == "lock-set":
             sec = dev.get_security()
+            if sec["locked"]:
+                raise RuntimeError("Keyboard is currently LOCKED — unlock on the keyboard first!")
             if args.password is not None:
                 dev.set_password(args.password, save=(args.save and args.lock_key is None and args.lock_fn is None))
                 print(f"Password updated ({len(args.password)} keys).")
@@ -1002,18 +1067,23 @@ def launch_tkinter_gui():
     lb_box = ttk.Frame(f_sec)
     lb_box.grid(row=0, column=5, **pad)
     ttk.Button(lb_box, text="Set Lock", command=do_apply_lock).pack(side="left", padx=2)
+    ttk.Button(lb_box, text="Clear Pwd", command=lambda: (with_dev(lambda d: d.set_password("")), refresh_all())).pack(side="left", padx=2)
     ttk.Button(lb_box, text="Lock Now", command=lambda: with_dev(lambda d: d.lock_now())).pack(side="left", padx=2)
 
     ttk.Label(f_sec, text="Macro (1-10):").grid(row=1, column=0, sticky="w", **pad)
     ttk.Spinbox(f_sec, from_=1, to=10, textvariable=mc_idx_var, width=5).grid(row=1, column=1, sticky="w", **pad)
     ttk.Label(f_sec, text="Fn + Key:").grid(row=1, column=2, **pad)
-    ttk.Combobox(f_sec, textvariable=mc_key_var, values=[k[0] for k in KEY_TABLE if k[2]], state="readonly", width=10).grid(row=1, column=3, **pad)
+    ttk.Combobox(f_sec, textvariable=mc_key_var, values=[k[0] for k in KEY_TABLE if k[2] and k[2] not in RESERVED_MACRO_KCS], state="readonly", width=10).grid(row=1, column=3, **pad)
     ttk.Entry(f_sec, textvariable=mc_txt_var, width=24).grid(row=1, column=4, **pad)
 
     mb_box = ttk.Frame(f_sec)
     mb_box.grid(row=1, column=5, **pad)
     ttk.Button(mb_box, text="Write", command=lambda: (
-        with_dev(lambda d: d.write_macro(mc_idx_var.get() - 1, parse_key_name(mc_key_var.get())[1], mc_txt_var.get().replace("\\n", "\n"))),
+        with_dev(lambda d: d.write_macro(mc_idx_var.get() - 1, parse_key_name(mc_key_var.get())[1], mc_txt_var.get().replace("\\n", "\n").replace("\\t", "\t"))),
+        refresh_all()
+    )).pack(side="left", padx=2)
+    ttk.Button(mb_box, text="Clear", command=lambda: (
+        with_dev(lambda d: d.write_macro(mc_idx_var.get() - 1, 0, "")),
         refresh_all()
     )).pack(side="left", padx=2)
     ttk.Button(mb_box, text="Play", command=lambda: with_dev(lambda d: d.play_macro(mc_idx_var.get() - 1))).pack(side="left", padx=2)
@@ -1022,7 +1092,7 @@ def launch_tkinter_gui():
     f_bot = ttk.Frame(root)
     f_bot.pack(fill="x", padx=10, pady=8)
     ttk.Button(f_bot, text="Refresh", command=refresh_all).pack(side="left", padx=3)
-    ttk.Button(f_bot, text="Save to EEPROM (Fn+S)", command=lambda: (apply_ka(True), with_dev(lambda d: d.save_flash()), refresh_all())).pack(side="left", padx=3)
+    ttk.Button(f_bot, text="Save to EEPROM (Fn+S)", command=lambda: (with_dev(lambda d: d.save_flash()), refresh_all())).pack(side="left", padx=3)
     ttk.Button(f_bot, text="Reload EEPROM (Fn+R)", command=lambda: (with_dev(lambda d: d.reload_eeprom()), refresh_all())).pack(side="left", padx=3)
     ttk.Button(f_bot, text="Type Config (Fn+P)", command=lambda: with_dev(lambda d: d.trigger_keepawake(KA_TRIGGER_TYPE_CONFIG))).pack(side="left", padx=3)
     ttk.Button(f_bot, text="Type Guide (Fn+H)", command=lambda: with_dev(lambda d: d.trigger_keepawake(KA_TRIGGER_TYPE_GUIDE))).pack(side="left", padx=3)
@@ -1149,30 +1219,35 @@ def launch_gtk4_gui():
         sm_grid = Gtk.Grid(column_spacing=8, row_spacing=6)
         vbox.append(sm_grid)
         nonmod_names = [k[0] for k in KEY_TABLE if k[2]]
+        macro_key_names = [k[0] for k in KEY_TABLE if k[2] and k[2] not in RESERVED_MACRO_KCS]
         lk_key_dd = Gtk.DropDown.new_from_strings(["NONE"] + nonmod_names)
         lk_fn_chk = Gtk.CheckButton(label="Fn+Key")
         lk_pwd_ent = Gtk.Entry(placeholder_text="Password (1-16 chars)")
         lk_pwd_ent.set_visibility(False)
-        btn_lk_set = Gtk.Button(label="Apply Lock Setup")
+        btn_lk_set = Gtk.Button(label="Apply Lock")
+        btn_lk_clr = Gtk.Button(label="Clear Pwd")
         btn_lk_now = Gtk.Button(label="Lock Now")
         sm_grid.attach(Gtk.Label(label="Lock Key:"), 0, 0, 1, 1)
         sm_grid.attach(lk_key_dd, 1, 0, 1, 1)
         sm_grid.attach(lk_fn_chk, 2, 0, 1, 1)
         sm_grid.attach(lk_pwd_ent, 3, 0, 1, 1)
         sm_grid.attach(btn_lk_set, 4, 0, 1, 1)
-        sm_grid.attach(btn_lk_now, 5, 0, 1, 1)
+        sm_grid.attach(btn_lk_clr, 5, 0, 1, 1)
+        sm_grid.attach(btn_lk_now, 6, 0, 1, 1)
 
         mc_slot_sp = Gtk.SpinButton.new_with_range(1, 10, 1)
-        mc_key_dd  = Gtk.DropDown.new_from_strings(nonmod_names)
+        mc_key_dd  = Gtk.DropDown.new_from_strings(macro_key_names)
         mc_txt_ent = Gtk.Entry(placeholder_text="Macro text (up to 96 chars, \\n for Enter)")
-        btn_mc_set = Gtk.Button(label="Write Macro")
+        btn_mc_set = Gtk.Button(label="Write")
+        btn_mc_clr = Gtk.Button(label="Clear")
         btn_mc_ply = Gtk.Button(label="Play")
         sm_grid.attach(Gtk.Label(label="Macro #1-10:"), 0, 1, 1, 1)
         sm_grid.attach(mc_slot_sp, 1, 1, 1, 1)
         sm_grid.attach(mc_key_dd, 2, 1, 1, 1)
         sm_grid.attach(mc_txt_ent, 3, 1, 1, 1)
         sm_grid.attach(btn_mc_set, 4, 1, 1, 1)
-        sm_grid.attach(btn_mc_ply, 5, 1, 1, 1)
+        sm_grid.attach(btn_mc_clr, 5, 1, 1, 1)
+        sm_grid.attach(btn_mc_ply, 6, 1, 1, 1)
 
         vbox.append(Gtk.Separator())
         bot_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
@@ -1284,13 +1359,15 @@ def launch_gtk4_gui():
 
         def on_mc_set(*_):
             idx = int(mc_slot_sp.get_value()) - 1
-            _, tk = parse_key_name(nonmod_names[int(mc_key_dd.get_selected())])
+            _, tk = parse_key_name(macro_key_names[int(mc_key_dd.get_selected())])
             txt = mc_txt_ent.get_text().replace("\\n", "\n").replace("\\t", "\t")
             with_gtk_dev(lambda d: d.write_macro(idx, tk, txt), do_refresh=True)
 
         btn_lk_set.connect("clicked", on_lk_set)
+        btn_lk_clr.connect("clicked", lambda *_: with_gtk_dev(lambda d: d.set_password(""), do_refresh=True))
         btn_lk_now.connect("clicked", lambda *_: with_gtk_dev(lambda d: d.lock_now(), do_refresh=True))
         btn_mc_set.connect("clicked", on_mc_set)
+        btn_mc_clr.connect("clicked", lambda *_: with_gtk_dev(lambda d: d.write_macro(int(mc_slot_sp.get_value()) - 1, 0, ""), do_refresh=True))
         btn_mc_ply.connect("clicked", lambda *_: with_gtk_dev(lambda d: d.play_macro(int(mc_slot_sp.get_value()) - 1)))
 
         btn_rgb.connect("clicked", on_apply_rgb)
@@ -1300,7 +1377,7 @@ def launch_gtk4_gui():
         btn_npulse.connect("clicked", lambda *_: with_gtk_dev(lambda d: d.trigger_keepawake(KA_TRIGGER_NUMLOCK_PULSE)))
         btn_remap.connect("clicked", on_remap)
         btn_refresh.connect("clicked", refresh)
-        btn_save.connect("clicked", lambda *_: (push_ka(True), with_gtk_dev(lambda d: d.save_flash(), do_refresh=True)))
+        btn_save.connect("clicked", lambda *_: with_gtk_dev(lambda d: d.save_flash(), do_refresh=True))
         btn_reload.connect("clicked", lambda *_: with_gtk_dev(lambda d: d.reload_eeprom(), do_refresh=True))
         btn_tcfg.connect("clicked", lambda *_: with_gtk_dev(lambda d: d.trigger_keepawake(KA_TRIGGER_TYPE_CONFIG)))
         btn_tgui.connect("clicked", lambda *_: with_gtk_dev(lambda d: d.trigger_keepawake(KA_TRIGGER_TYPE_GUIDE)))
@@ -1360,7 +1437,23 @@ def launch_web_server(port: int = 8765):
                 return
             super().do_GET()
 
+        def _check_bridge_csrf(self) -> bool:
+            if self.headers.get("X-Chimera-Bridge") != "1":
+                self._send_json(403, {"ok": False, "error": "Missing X-Chimera-Bridge header (CSRF blocked)"})
+                return False
+            origin = self.headers.get("Origin", "")
+            if origin and not (
+                origin.startswith(f"http://127.0.0.1:{port}") or
+                origin.startswith(f"http://localhost:{port}") or
+                origin == "null"
+            ):
+                self._send_json(403, {"ok": False, "error": f"Untrusted Origin '{origin}' blocked"})
+                return False
+            return True
+
         def do_POST(self):
+            if not self._check_bridge_csrf():
+                return
             if self.path == "/api/isp/backup":
                 if not sinowisp_bin:
                     self._send_json(500, {"ok": False, "error": "sinowisp binary not found in PATH or ../bin/sinowisp"})
@@ -1393,7 +1486,13 @@ def launch_web_server(port: int = 8765):
                 if not sinowisp_bin:
                     self._send_json(500, {"ok": False, "error": "sinowisp binary not found in PATH or ../bin/sinowisp"})
                     return
-                clen = int(self.headers.get("Content-Length", "0"))
+                try:
+                    clen = int(self.headers.get("Content-Length", "0"))
+                except ValueError:
+                    clen = -1
+                if clen <= 0 or clen > 0x10000:
+                    self._send_json(400, {"ok": False, "error": f"Invalid Content-Length ({clen})"})
+                    return
                 fw = self.rfile.read(clen)
                 if len(fw) != 0x7000:
                     self._send_json(400, {"ok": False, "error": f"Firmware must be exactly 28672 bytes (got {len(fw)})"})
