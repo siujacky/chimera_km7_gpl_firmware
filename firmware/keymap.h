@@ -21,7 +21,6 @@ void     ssp_write_xdata_nz(uint16_t addr, const __xdata uint8_t *src, uint16_t 
 void     keymap_init(void);
 void     keymap_reset_defaults(void);
 void     keymap_save_to_flash(void);
-uint8_t  keymap_count_custom_slots(void);
 uint16_t keymap_consumer_usage_by_idx(uint8_t idx);
 
 #endif /* CHIMERA_KM7_KEYMAP_H */

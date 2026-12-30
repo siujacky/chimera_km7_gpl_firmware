@@ -135,7 +135,7 @@ def main():
         "_typer_start_config", "_typer_start_guide",
         "_security_lock_now", "_security_on_locked_key", "_security_set_password_from_host",
         "_g_kbd_locked", "_g_sec_pwd_len", "_security_led_override_mask",
-        "_g_zone_r", "_g_zone_g", "_g_rgb_cfg", "_rgb_notify_keypress", "_rgb_refresh_now",
+        "_g_zone_r", "_g_zone_g", "_g_rgb_cfg", "_g_slot_to_zone", "_rgb_notify_keypress", "_rgb_refresh_now",
         "_g_keymap", "_g_typer_delay_ms", "_keymap_consumer_usage_by_idx",
         "_macro_try_trigger", "_macro_save_to_flash",
     ):
@@ -425,19 +425,35 @@ def main():
         *call_bounded(0x003B),
         f"dump xram 0x{tdelay_addr:04x} 0x{tdelay_addr:04x}",
     ]
+    # 4. Send CMD08_GPL_WRITE_ZMAP (0xA5): remap Esc (slot 8) -> physical LED Z19 (0x13), then press Esc!
+    t7_cmds += [
+        "set memory xram 0x1100 0x21 0x09 0x08 0x03 0x01 0x00 0x21 0x00",
+        "set memory sfr 0x92 0x10",
+        *call_bounded(0x003B),
+        "set memory xram 0x1100 0x08 0xa5 0x08 0x01 0x00 0x13",
+        "set memory sfr 0x9e 0x06",
+        "set memory sfr 0x93 0x10",
+        *call_bounded(0x003B),
+        "set memory sfr 0x93 0x01",
+        *call_bounded(0x003B),
+        *call_bounded(rgb_key_addr, 8),
+        *call_bounded(rgb_ref_addr),
+        f"dump xram 0x{zone_g_addr + 19:04x} 0x{zone_g_addr + 19:04x}",
+    ]
     out7 = run_ucsim(ucsim, jtag_hex_path, t7_cmds)
     zg0  = [int(x, 16) for x in re.findall(rf"0x0*{zone_g_addr + 0:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\.", out7)]
     zg5  = [int(x, 16) for x in re.findall(rf"0x0*{zone_g_addr + 5:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\.", out7)]
     zg14 = [int(x, 16) for x in re.findall(rf"0x0*{zone_g_addr + 14:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\.", out7)]
+    zg19 = [int(x, 16) for x in re.findall(rf"0x0*{zone_g_addr + 19:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\.", out7)]
     m_s11 = re.search(rf"0x0*{slot11_addr:04x}\s+([0-9a-fA-F]{{2}})\s+([0-9a-fA-F]{{2}})\s+([0-9a-fA-F]{{2}})\s+([0-9a-fA-F]{{2}})", out7)
     m_td  = [int(x, 16) for x in re.findall(rf"0x0*{tdelay_addr:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\.", out7)]
 
-    assert zg0 and zg0[-1] > 100 and zg14 and zg14[-1] > 100 and zg5 == [4], \
-        f"Reactive Heatmap mismatch: Z00_G={zg0}, Z05_G={zg5}, Z14_G={zg14}\n{out7}"
+    assert zg0 and zg0[-1] > 100 and zg14 and zg14[-1] > 100 and zg5 == [4] and zg19 and zg19[-1] > 100, \
+        f"Reactive Heatmap mismatch: Z00_G={zg0}, Z05_G={zg5}, Z14_G={zg14}, Z19_G={zg19}\n{out7}"
     assert m_s11 and [int(m_s11.group(i), 16) for i in range(1, 5)] == [0x01, 0x00, 0x0B, 0x06], \
         f"Dual-layer Fn WRITE_KEY mismatch on slot 11: {m_s11.groups() if m_s11 else None}\n{out7}"
     assert m_td == [12], f"SET_TYPER (0xD5) mismatch: expected [12], got {m_td}\n{out7}"
-    print(f"[sim]   PASS: Reactive Heatmap lit physical Z00 (G={zg0[-1]}) & Z14 (G={zg14[-1]}) while idle Z05 stayed cold (G={zg5[-1]})!")
+    print(f"[sim]   PASS: Reactive Heatmap lit Z00 (G={zg0[-1]}), Z14 (G={zg14[-1]}), & remapped Z19 (G={zg19[-1]}) via WRITE_ZMAP (0xA5)!")
     print("[sim]   PASS: Dual-layer WRITE_KEY (0xB1, layer=2) stored Fn=LCTRL+C [01 00 0B 06] while preserving Base 'H' (0x0B)!")
     print("[sim]   PASS: SET_TYPER (0xD5) updated g_typer_delay_ms = 12 ms/phase!")
 

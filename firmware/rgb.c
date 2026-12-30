@@ -25,6 +25,7 @@ __xdata uint8_t g_zone_b[CHIMERA_RGB_ZONES];
 __xdata uint8_t g_custom_r[CHIMERA_RGB_ZONES];
 __xdata uint8_t g_custom_g[CHIMERA_RGB_ZONES];
 __xdata uint8_t g_custom_b[CHIMERA_RGB_ZONES];
+__xdata uint8_t g_slot_to_zone[CHIMERA_KEYMAP_SLOTS];
 
 static __xdata uint8_t s_anim_phase;
 static __data  uint8_t s_need_flush;
@@ -81,7 +82,7 @@ void rgb_notify_keypress(uint8_t slot)
     if (slot >= CHIMERA_KEYMAP_SLOTS) {
         return;
     }
-    z = k_slot_to_zone[slot];
+    z = g_slot_to_zone[slot];
     add_heat(z, 140u);
     if (z > 0u) {
         add_heat((uint8_t)(z - 1u), 56u);
@@ -437,6 +438,13 @@ void rgb_reset_defaults(void)
     for (i = 0u; i < 4u; i++) {
         s_rip_life[i] = 0u;
     }
+    {
+        __xdata uint8_t *dst = g_slot_to_zone;
+        const __code uint8_t *src = k_slot_to_zone;
+        for (i = 0u; i < CHIMERA_KEYMAP_SLOTS; i++) {
+            *dst++ = *src++;
+        }
+    }
     g_rgb_dirty = 1u;
 }
 
@@ -448,19 +456,21 @@ void rgb_load_custom_zones_from_flash(void)
 
     rgb_reset_defaults();
     if (flash_p[0] == 0xAAu && flash_p[16] == 0xA5u && flash_p[17] == 0x5Au) {
-        if (flash_p[1] < RGB_MODE_COUNT)      { g_rgb_cfg.mode       = flash_p[1]; }
-        if (flash_p[2] <= RGB_MAX_BRIGHTNESS) { g_rgb_cfg.brightness = flash_p[2]; }
-        if (flash_p[3] <= RGB_MAX_SPEED)      { g_rgb_cfg.speed      = flash_p[3]; }
-        if (flash_p[4] < RGB_PRESET_COLORS)   { g_rgb_cfg.color_idx  = flash_p[4]; }
-        g_rgb_cfg.static_r = flash_p[5];
-        g_rgb_cfg.static_g = flash_p[6];
-        g_rgb_cfg.static_b = flash_p[7];
-        g_rgb_cfg.muted    = flash_p[8] ? 1u : 0u;
         fp = flash_p + 32;
         for (i = 0u; i < CHIMERA_RGB_ZONES; i++) {
             g_custom_r[i] = *fp++;
             g_custom_g[i] = *fp++;
             g_custom_b[i] = *fp++;
+        }
+        if (flash_p[0xA0] == 0x5Au && flash_p[0xA1] == 0x4Du) {
+            __xdata uint8_t *dst = g_slot_to_zone;
+            fp = flash_p + 0xA2;
+            for (i = 0u; i < CHIMERA_KEYMAP_SLOTS; i++, dst++) {
+                uint8_t v = *fp++;
+                if (v < CHIMERA_RGB_ZONES) {
+                    *dst = v;
+                }
+            }
         }
     }
 }
@@ -536,7 +546,7 @@ void rgb_refresh_now(void)
     rgb_flush_now();
 }
 
-/* Atomically persists both 24-zone Custom RGB (0x6C00) and Password Vault (0x6C80) in Sector 0x36 */
+/* Atomically persists 24-zone Custom RGB (0x6C00), Password Vault (0x6C80) & Slot->Zone Map (0x6CA0) in Sector 0x36 */
 void rgb_save_custom_zones_to_flash(void)
 {
     const __code uint8_t *flash_p = (const __code uint8_t *)FLASH_RGB_ADDR;
@@ -546,13 +556,24 @@ void rgb_save_custom_zones_to_flash(void)
     uint8_t diff = security_is_pwd_flash_diff();
 
     if (!diff) {
-        if (flash_p[0] != 0xAAu || flash_p[16] != 0xA5u || flash_p[17] != 0x5Au) {
+        if (flash_p[0] != 0xAAu || flash_p[16] != 0xA5u || flash_p[17] != 0x5Au ||
+            flash_p[0xA0] != 0x5Au || flash_p[0xA1] != 0x4Du) {
             diff = 1u;
         } else {
             for (i = 0u; i < CHIMERA_RGB_ZONES; i++) {
                 if (*fp++ != g_custom_r[i] || *fp++ != g_custom_g[i] || *fp++ != g_custom_b[i]) {
                     diff = 1u;
                     break;
+                }
+            }
+            if (!diff) {
+                const __xdata uint8_t *sp = g_slot_to_zone;
+                fp = flash_p + 0xA2;
+                for (i = 0u; i < CHIMERA_KEYMAP_SLOTS; i++) {
+                    if (*fp++ != *sp++) {
+                        diff = 1u;
+                        break;
+                    }
                 }
             }
         }
@@ -574,6 +595,9 @@ void rgb_save_custom_zones_to_flash(void)
         ssp_write_byte(addr++, g_custom_b[i]);
     }
     security_write_pwd_to_sector36();
+    ssp_write_byte(FLASH_RGB_ADDR + 0xA0u, 0x5Au);
+    ssp_write_byte(FLASH_RGB_ADDR + 0xA1u, 0x4Du);
+    ssp_write_xdata_nz(FLASH_RGB_ADDR + 0xA2u, g_slot_to_zone, CHIMERA_KEYMAP_SLOTS);
 }
 
 static void rgb_cfg_changed(void)

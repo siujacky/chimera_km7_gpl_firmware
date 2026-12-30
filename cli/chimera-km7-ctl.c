@@ -670,15 +670,76 @@ static int resolve_mutable_slot(int fd, const char *arg)
     return (slot >= 0 && slot != (int)CHIMERA_SLOT_FN) ? slot : -1;
 }
 
+static int read_slot_zones(int fd, uint8_t zmap[CHIMERA_KEYMAP_SLOTS])
+{
+    memset(zmap, 0, CHIMERA_KEYMAP_SLOTS);
+    for (uint8_t start = 0; start < CHIMERA_KEYMAP_SLOTS; start = (uint8_t)(start + 28u)) {
+        uint8_t q[REPORT_VENDOR_TOTAL_LEN] = { REPORT_ID_VENDOR, CMD08_GPL_READ_ZMAP, start };
+        uint8_t rx[REPORT_VENDOR_TOTAL_LEN] = {0};
+        if (hid_set_feature(fd, q, sizeof(q)) < 0 ||
+            hid_get_feature(fd, REPORT_ID_VENDOR, rx, sizeof(rx)) < 0 ||
+            rx[1] != CMD08_GPL_READ_ZMAP) {
+            return -1;
+        }
+        uint8_t cnt = (rx[3] <= 28u) ? rx[3] : 28u;
+        for (uint8_t i = 0; i < cnt && (uint8_t)(rx[2] + i) < CHIMERA_KEYMAP_SLOTS; i++) {
+            zmap[rx[2] + i] = rx[4 + i];
+        }
+    }
+    return 0;
+}
+
+static int cmd_rgb_zonemap(int fd)
+{
+    uint8_t zmap[CHIMERA_KEYMAP_SLOTS];
+    if (read_slot_zones(fd, zmap) < 0) {
+        fprintf(stderr, "Error: Zone-map read requires GPLv3 firmware v2.5.1+.\n");
+        return 1;
+    }
+    uint8_t km[CHIMERA_KEYMAP_SLOTS][4] = {{0}};
+    for (uint8_t start = 0; start < CHIMERA_KEYMAP_SLOTS; start = (uint8_t)(start + 7u)) {
+        uint8_t q[REPORT_VENDOR_TOTAL_LEN] = { REPORT_ID_VENDOR, CMD08_GPL_READ_KEYMAP, start };
+        uint8_t rx[REPORT_VENDOR_TOTAL_LEN] = {0};
+        if (hid_set_feature(fd, q, sizeof(q)) >= 0 &&
+            hid_get_feature(fd, REPORT_ID_VENDOR, rx, sizeof(rx)) >= 0 &&
+            rx[1] == CMD08_GPL_READ_KEYMAP) {
+            uint8_t cnt = (rx[3] <= 7u) ? rx[3] : 7u;
+            for (uint8_t i = 0; i < cnt && (uint8_t)(rx[2] + i) < CHIMERA_KEYMAP_SLOTS; i++) {
+                memcpy(km[rx[2] + i], &rx[4 + i * 4], 4);
+            }
+        }
+    }
+    printf("LED Zone  Keys Mapped to This Physical LED (Tip: run 'rgb spotlight <0..23>' to light 1 LED!)\n");
+    printf("--------  ----------------------------------------------------------------------------------\n");
+    for (uint8_t z = 0; z < CHIMERA_RGB_ZONES; z++) {
+        printf("  Z%02u     ", z);
+        bool any = false;
+        for (uint8_t s = 0; s < CHIMERA_KEYMAP_SLOTS; s++) {
+            if (zmap[s] != z) continue;
+            if (s != CHIMERA_SLOT_FN && !km[s][1] && !km[s][2]) continue;
+            char tmp[32];
+            const char *lbl = (s == CHIMERA_SLOT_FN) ? "FN" : lookup_key_label(km[s][1], km[s][2], tmp, sizeof(tmp));
+            printf("%s%s(S%u)", any ? ", " : "", lbl, s);
+            any = true;
+        }
+        if (!any) printf("(no active keys mapped)");
+        printf("\n");
+    }
+    return 0;
+}
+
 static void print_usage(const char *prog)
 {
     printf(
-        "chimera-km7-ctl v2.5.0 (GPLv3) — Linux Control CLI for iBUYPOWER Chimera KM7 (3402:0301)\n\n"
+        "chimera-km7-ctl v2.5.1 (GPLv3) — Linux Control CLI for iBUYPOWER Chimera KM7 (3402:0301)\n\n"
         "Usage:\n"
         "  %s info\n"
         "  %s rgb mode <off|wave|static|breathe|spectrum|custom|ripple|heatmap> [--brightness 0..4] [--speed 0..4] [--color RRGGBB] [--save]\n"
         "  %s rgb color <RRGGBB>\n"
         "  %s rgb zone <0..23|all> <RRGGBB>\n"
+        "  %s rgb spotlight <0..23> [RRGGBB]   (Light ONLY 1 physical LED zone so you can see where it sits under keys)\n"
+        "  %s rgb zonemap                      (Show which keys are mapped to each physical LED zone Z00..Z23)\n"
+        "  %s rgb map-key <SLOT|KEY> <0..23> [--save]\n"
         "  %s rgb gradient <RRGGBB_start> <RRGGBB_end>\n"
         "  %s rgb hw\n"
         "  %s keepawake status\n"
@@ -706,7 +767,7 @@ static void print_usage(const char *prog)
         "  %s bootloader\n",
         prog, prog, prog, prog, prog, prog, prog, prog, prog, prog,
         prog, prog, prog, prog, prog, prog, prog, prog, prog, prog,
-        prog, prog, prog, prog, prog, prog, prog);
+        prog, prog, prog, prog, prog, prog, prog, prog, prog, prog);
 }
 
 int main(int argc, char **argv)
@@ -716,7 +777,7 @@ int main(int argc, char **argv)
         return 0;
     }
     if (!strcmp(argv[1], "-V") || !strcmp(argv[1], "--version")) {
-        printf("chimera-km7-ctl 2.5.0 (GNU GPLv3+)\n");
+        printf("chimera-km7-ctl 2.5.1 (GNU GPLv3+)\n");
         return 0;
     }
 
@@ -772,6 +833,55 @@ int main(int argc, char **argv)
                 }
                 rc = send_24_zones_stream(fd, zones) < 0 ? 1 : 0;
                 if (!rc) printf("Applied 24-zone gradient #%02X%02X%02X -> #%02X%02X%02X.\n", r1, g1, b1, r2, g2, b2);
+            }
+        } else if (!strcmp(argv[2], "zonemap")) {
+            rc = cmd_rgb_zonemap(fd);
+        } else if (!strcmp(argv[2], "spotlight") && argc >= 4) {
+            int zv = -1;
+            if (!parse_int_range(argv[3], 0, (int)CHIMERA_RGB_ZONES - 1, &zv)) {
+                fprintf(stderr, "Spotlight zone index must be 0..23.\n");
+                close(fd);
+                return 1;
+            }
+            uint8_t r = 255u, g = 255u, b = 255u;
+            if (argc >= 5 && !parse_hex_rgb(argv[4], &r, &g, &b)) {
+                fprintf(stderr, "Invalid hex color '%s' (expected RRGGBB).\n", argv[4]);
+                close(fd);
+                return 1;
+            }
+            uint8_t clr[REPORT_VENDOR_TOTAL_LEN] = { REPORT_ID_VENDOR, CMD08_GPL_SET_ZONE, 0xFFu, 0u, 0u, 0u, 0u };
+            uint8_t lit[REPORT_VENDOR_TOTAL_LEN] = { REPORT_ID_VENDOR, CMD08_GPL_SET_ZONE, (uint8_t)zv, r, g, b, 1u };
+            if (hid_set_feature(fd, clr, sizeof(clr)) < 0 || hid_set_feature(fd, lit, sizeof(lit)) < 0) {
+                perror("HIDIOCSFEATURE");
+                rc = 1;
+            } else {
+                printf("Spotlit ONLY physical LED Z%02d (#%02X%02X%02X; other 23 LEDs OFF). Look at your keyboard to see which keys surround Z%02d!\n",
+                       zv, r, g, b, zv);
+            }
+        } else if (!strcmp(argv[2], "map-key") && argc >= 5) {
+            int slot = resolve_mutable_slot(fd, argv[3]);
+            int zv   = -1;
+            if (slot < 0) {
+                fprintf(stderr, "Error: Could not resolve matrix slot/key '%s'.\n", argv[3]);
+                close(fd);
+                return 1;
+            }
+            if (!parse_int_range(argv[4], 0, (int)CHIMERA_RGB_ZONES - 1, &zv)) {
+                fprintf(stderr, "Error: LED zone must be 0..23.\n");
+                close(fd);
+                return 1;
+            }
+            uint8_t save = (argc >= 6 && !strcmp(argv[5], "--save")) ? 1u : 0u;
+            uint8_t tx[REPORT_VENDOR_TOTAL_LEN] = {
+                REPORT_ID_VENDOR, CMD08_GPL_WRITE_ZMAP, (uint8_t)slot, 1u, save, (uint8_t)zv
+            };
+            if (hid_set_feature(fd, tx, sizeof(tx)) < 0) {
+                perror("HIDIOCSFEATURE(WRITE_ZMAP)");
+                rc = 1;
+            } else {
+                if (save) usleep(45000);
+                printf("Mapped matrix slot %d (%s) -> LED Zone Z%02d%s.\n",
+                       slot, argv[3], zv, save ? " (saved to EEPROM)" : " (live in RAM; press Fn+S or pass --save to persist)");
             }
         } else if (!strcmp(argv[2], "zone") && argc >= 5) {
             uint8_t r, g, b;

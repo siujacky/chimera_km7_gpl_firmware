@@ -40,6 +40,7 @@ extern __xdata uint8_t g_zone_b[CHIMERA_RGB_ZONES];
 extern __xdata uint8_t g_custom_r[CHIMERA_RGB_ZONES];
 extern __xdata uint8_t g_custom_g[CHIMERA_RGB_ZONES];
 extern __xdata uint8_t g_custom_b[CHIMERA_RGB_ZONES];
+extern __xdata uint8_t g_slot_to_zone[CHIMERA_KEYMAP_SLOTS];
 
 void rgb_init(void);
 void rgb_reset_defaults(void);

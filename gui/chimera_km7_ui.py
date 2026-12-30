@@ -40,6 +40,8 @@ CMD08_GPL_SET_RGB       = 0xA0
 CMD08_GPL_SET_ZONE      = 0xA1
 CMD08_GPL_READ_ZONES    = 0xA2
 CMD08_GPL_SET_LOCKS     = 0xA3
+CMD08_GPL_READ_ZMAP     = 0xA4
+CMD08_GPL_WRITE_ZMAP    = 0xA5
 CMD08_GPL_READ_KEYMAP   = 0xB0
 CMD08_GPL_WRITE_KEY     = 0xB1
 CMD08_GPL_FLASH_OP      = 0xB2
@@ -595,6 +597,43 @@ class ChimeraDevice:
         tx[6] = 1
         self.set_feature(tx)
 
+    def spotlight_zone(self, zone: int, rgb: tuple = (255, 255, 255)):
+        clr = bytearray(LEN_REPORT_08)
+        clr[0], clr[1], clr[2] = REPORT_ID_VENDOR, CMD08_GPL_SET_ZONE, 0xFF
+        self.set_feature(clr)
+        self.set_single_zone(max(0, min(23, int(zone))), rgb)
+
+    def read_slot_zones(self) -> list:
+        zmap = [0] * 126
+        for start in range(0, 126, 28):
+            tx = bytearray(LEN_REPORT_08)
+            tx[0], tx[1], tx[2] = REPORT_ID_VENDOR, CMD08_GPL_READ_ZMAP, start
+            self.set_feature(tx)
+            rx = self.get_feature(REPORT_ID_VENDOR, LEN_REPORT_08)
+            if rx[1] != CMD08_GPL_READ_ZMAP:
+                return []
+            cnt = min(rx[3], 28)
+            for i in range(cnt):
+                if rx[2] + i < 126:
+                    zmap[rx[2] + i] = rx[4 + i]
+        return zmap
+
+    def write_slot_zones(self, zmap: list, save: bool = False):
+        for start in range(0, 126, 28):
+            chunk = zmap[start : min(126, start + 28)]
+            is_last = (start + len(chunk) >= 126)
+            tx = bytearray(LEN_REPORT_08)
+            tx[0] = REPORT_ID_VENDOR
+            tx[1] = CMD08_GPL_WRITE_ZMAP
+            tx[2] = start
+            tx[3] = len(chunk)
+            tx[4] = 1 if (is_last and save) else 0
+            for i, zv in enumerate(chunk):
+                tx[5 + i] = max(0, min(23, int(zv)))
+            self.set_feature(tx)
+        if save:
+            time.sleep(0.045)
+
     def read_zones(self, custom_only: bool = False) -> list:
         zones = [(0, 0, 0)] * 24
         for start in (0, 9, 18):
@@ -947,6 +986,45 @@ def run_cli(args):
                 raise ValueError(f"--macro-delay must be {TYPER_DELAY_MIN_MS}..{TYPER_DELAY_MAX_MS} ms")
             dev.set_typer_speed(dms, save=args.save)
             print(f"Macro & text-streamer speed set to {dms} ms/phase" + (" (saved to EEPROM)." if args.save else "."))
+        elif args.action == "spotlight":
+            z_arg = args.zone if args.zone is not None else args.mouse_zone
+            z = max(0, min(23, int(z_arg if z_arg is not None else 0)))
+            c = parse_hex_color(args.rgb_color) if args.rgb_color else (255, 255, 255)
+            dev.spotlight_zone(z, c)
+            print(f"Spotlit ONLY LED Z{z:02d} (#{c[0]:02X}{c[1]:02X}{c[2]:02X}; other 23 zones OFF).")
+        elif args.action == "map-key":
+            raw_s = (args.km_slot or "").strip()
+            if not raw_s:
+                raise ValueError("Pass --km-slot <0..125|KEY_NAME> --zone <0..23>")
+            if raw_s.isdigit():
+                s_num = int(raw_s)
+            elif raw_s.upper() == "FN":
+                s_num = 105
+            else:
+                km_m, kc_m = parse_key_name(raw_s)
+                hits = [s for s, _, m, c, _ in dev.read_keymap() if s != 105 and m == km_m and c == kc_m]
+                if not hits:
+                    raise ValueError(f"Key '{raw_s}' not found in live keymap")
+                s_num = hits[0]
+            if not (0 <= s_num < 126):
+                raise ValueError(f"Invalid matrix slot {s_num} (expected 0..125)")
+            z_arg = args.zone if args.zone is not None else args.mouse_zone
+            if z_arg is None or not (0 <= int(z_arg) <= 23):
+                raise ValueError("Pass --zone <0..23>")
+            zmap = dev.read_slot_zones()
+            if not zmap:
+                raise RuntimeError("Zone-map write requires GPLv3 firmware v2.5.1+")
+            zmap[s_num] = int(z_arg)
+            dev.write_slot_zones(zmap, save=args.save)
+            print(f"Mapped matrix slot {s_num} -> LED Z{int(z_arg):02d}" + (" (saved to EEPROM)." if args.save else " (live in RAM)."))
+        elif args.action == "zonemap":
+            zmap = dev.read_slot_zones()
+            if not zmap:
+                raise RuntimeError("Zone-map read requires GPLv3 firmware v2.5.1+")
+            km = {s: (bm, bc) for s, _, bm, bc, _ in dev.read_keymap()}
+            for z in range(24):
+                keys = [f"{'FN' if s == 105 else key_label(*km[s])}(S{s})" for s in range(126) if zmap[s] == z and (s == 105 or km.get(s, (0,0)) != (0,0))]
+                print(f"Z{z:02d}: {', '.join(keys) if keys else '(none)'}")
         elif args.action == "keymap-dump":
             for s, fa, mod, kc, fc in dev.read_keymap():
                 if s == 105 or fa or mod or kc or fc:
@@ -1710,8 +1788,9 @@ def main():
             "info", "demo", "pulse-mouse", "pulse-numlock", "type-config", "type-guide",
             "set", "save", "reload", "reset",
             "lock-set", "lock-now", "macro-list", "macro-set", "macro-clear", "macro-play", "macro-speed",
-            "keymap-dump", "keymap-set", "keymap-set-fn",
+            "keymap-dump", "keymap-set", "keymap-set-fn", "spotlight", "zonemap", "map-key",
         ])
+        p.add_argument("--zone", type=int)
         p.add_argument("--mouse", choices=["on", "off"])
         p.add_argument("--boot-demo", choices=["on", "off"])
         p.add_argument("--mouse-interval", type=int)

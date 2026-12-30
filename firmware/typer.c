@@ -64,16 +64,16 @@ static const __code uint8_t k_ascii_hid[95] = {
 
 /* Complete Quick Guide in Code Flash ROM (every v2.5.0 shortcut + Esc ISP recovery) */
 static const __code char k_quick_guide[] =
-    "=== KM7 GPLv3 GUIDE (v2.5.0 | 1000Hz) ===\n"
-    "[REPO] https://github.com/siujacky/chimera_km7_gpl_firmware\n"
-    "[NVM] Fn+S:Save(Grn) Fn+R:Reload(Cyan) Fn+Esc:Defaults\n"
-    "[LOCK] Fn+Del/Key:Lock Fn+=:Pwd Fn+-:Key Esc@Boot:ISP Wipe\n"
-    "[MACRO] Fn+Tab->Key->Txt->Fn+Tab:Rec Fn+Key:Play Fn+8/9:1..20ms\n"
-    "[INFO] Fn+P/PrtSc:Config Fn+H/G:Guide (Esc:Stop)\n"
-    "[MOUSE] Fn+M:On Fn+B:Boot Fn+D:Demo Fn+Up/Dn:Px Fn+[/]:Sec Fn+,/.//:LED\n"
-    "[NUMLK] Fn+N:On Fn+T:Test Fn+;/':Sec Fn+K/L/O:LED\n"
-    "[RGB] Fn+ScrLk/1..7/0:Wave..Cust,Ripple,Heat,Off Fn+Ins/PgUp/Dn/Z/X/C\n"
-    "[SYS] Fn+Win:WinLk Fn+W:WASD Fn-Layer Fn+Bksp+Esc:ISP(0603:1020)\n";
+    "=== KM7 GPLv3 v2.5.1 (1000Hz) ===\n"
+    "https://github.com/siujacky/chimera_km7_gpl_firmware\n"
+    "[NVM] Fn+S:Save Fn+R:Reload Fn+Esc:Defaults\n"
+    "[LOCK] Fn+Del/Key:Lock Fn+=:Pwd Fn+-:Key Esc@Boot:ISP\n"
+    "[MACRO] Fn+Tab->Key->Txt->Fn+Tab Fn+8/9:1..20ms\n"
+    "[INFO] Fn+P/PrtSc:Cfg Fn+H/G:Guide (Esc:Stop)\n"
+    "[MOUSE] Fn+M/B/D Fn+Up/Dn:Px Fn+[/]:Sec Fn+,/.//:LED\n"
+    "[NUMLK] Fn+N/T Fn+;/':Sec Fn+K/L/O:LED\n"
+    "[RGB] Fn+ScrLk/1..7/0:Wave..Ripple,Heat,Off Fn+Ins/PgUp/Dn/Z/X/C\n"
+    "[SYS] Fn+Win Fn+W Fn-Layer Fn+Bksp+Esc:ISP(0603:1020)\n";
 
 static uint8_t send_typer_key(uint8_t mod, uint8_t kc)
 {
@@ -228,15 +228,14 @@ static void format_live_config(void)
         }
     }
 
-    buf_kv_onoff("\n[MOUSE] ", (uint8_t)(g_ka_cfg.flags & KA_FLAG_MOUSE_EN));
-    buf_kv_onoff(" Boot=", (uint8_t)(g_ka_cfg.flags & KA_FLAG_BOOT_DEMO));
+    buf_kv_onoff("\n[KA] M=", (uint8_t)(g_ka_cfg.flags & KA_FLAG_MOUSE_EN));
+    buf_kv_onoff(" B=", (uint8_t)(g_ka_cfg.flags & KA_FLAG_BOOT_DEMO));
     buf_kv_u16(" ", g_ka_cfg.mouse_interval_sec);
     buf_kv_u16("s ", g_ka_cfg.mouse_step_px);
     buf_kv_u16("px Z", g_ka_cfg.mouse_led_zone);
-    buf_kv_onoff(" | [NUMLK] ", (uint8_t)(g_ka_cfg.flags & KA_FLAG_NUMLOCK_EN));
+    buf_kv_onoff(" N=", (uint8_t)(g_ka_cfg.flags & KA_FLAG_NUMLOCK_EN));
     buf_kv_u16(" ", g_ka_cfg.numlock_interval_sec);
     buf_kv_u16("s Z", g_ka_cfg.numlock_led_zone);
-    buf_kv_u16("\n[KEYMAP] Custom=", keymap_count_custom_slots());
     buf_putc('\n');
     s_cfg_buf[s_buf_len] = 0u;
 }
@@ -262,27 +261,23 @@ void typer_init(void)
 
 void typer_step_speed(int8_t dir)
 {
-    uint8_t i, idx = 1u;
+    uint8_t idx = 0u;
+    while (idx < 5u && k_typer_presets[idx] < g_typer_delay_ms) {
+        idx++;
+    }
     if (dir > 0) {
-        idx = 5u;
-        for (i = 0u; i < 6u; i++) {
-            if (k_typer_presets[i] > g_typer_delay_ms) {
-                idx = i;
-                break;
-            }
+        if (idx < 5u && k_typer_presets[idx] <= g_typer_delay_ms) {
+            idx++;
         }
-    } else {
-        idx = 0u;
-        for (i = 6u; i > 0u; i--) {
-            if (k_typer_presets[i - 1u] < g_typer_delay_ms) {
-                idx = (uint8_t)(i - 1u);
-                break;
-            }
-        }
+    } else if (idx > 0u) {
+        idx--;
     }
     g_typer_delay_ms = k_typer_presets[idx];
     nvm_mark_dirty(NVM_DIRTY_SETTINGS);
-    rgb_preview_zone(idx, (idx <= 1u) ? 0u : 255u, (idx <= 1u) ? 255u : 170u, (idx <= 1u) ? 180u : 0u);
+    g_rgb_r = (idx <= 1u) ? 0u : 255u;
+    g_rgb_g = (idx <= 1u) ? 255u : 170u;
+    g_rgb_b = 0u;
+    rgb_preview_zone_g(idx);
 }
 
 void typer_abort(void)

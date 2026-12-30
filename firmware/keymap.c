@@ -269,20 +269,6 @@ void keymap_save_to_flash(void)
     ssp_write_xdata_nz(FLASH_KEYMAP_ADDR, (__xdata uint8_t *)g_keymap, 512u);
 }
 
-uint8_t keymap_count_custom_slots(void)
-{
-    const __xdata uint8_t *kp = (const __xdata uint8_t *)g_keymap;
-    const __code  uint8_t *dp = (const __code  uint8_t *)k_default_keymap;
-    uint8_t s, cnt = 0u;
-    for (s = 0u; s < CHIMERA_KEYMAP_SLOTS; s++, kp += 4, dp += 4) {
-        if (s != CHIMERA_SLOT_FN &&
-            (kp[0] != dp[0] || kp[1] != dp[1] || kp[2] != dp[2] || kp[3] != dp[3])) {
-            cnt++;
-        }
-    }
-    return cnt;
-}
-
 /* 16 Programmable Consumer Control (0x0C) usages (1..12 = stock F1..F12, 13..16 = Bri-/+/Search/Back) */
 static const __code uint16_t k_fn_consumer[FN_CONSUMER_MAX] = {
     0x0183u, /*  1 (F1):  Media Player */

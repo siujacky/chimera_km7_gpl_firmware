@@ -1,4 +1,4 @@
-# Chimera KM7 Open-Source GPLv3 Firmware (`v2.5.0` — True-1000 Hz, Reactive RGB, Dual-Layer `Fn` & Adjustable Macro Speed), Full WebHID Studio & Flasher, CLI & Python UI
+# Chimera KM7 Open-Source GPLv3 Firmware (`v2.5.1` — True-1000 Hz, Physical LED↔Key Mapper, Reactive RGB, Dual-Layer `Fn` & Adjustable Macro Speed), Full WebHID Studio & Flasher, CLI & Python UI
 
 Clean-room **GNU GPLv3+** 8051 keyboard firmware (built with **SDCC**), interactive single-file **WebHID & visual configurator** ([readme.html](readme.html)), Linux HID CLI (`chimera-km7-ctl`), and zero-dependency **Windows / Linux Python GUI & CLI** (`gui/chimera_km7_ui.py`) for the **iBUYPOWER Chimera KM7** RGB keyboard (`USB VID:PID 3402:0301`, **Sino Wealth `SH68F903A` / `BYK903`** 1T 8051 MCU).
 
@@ -10,17 +10,19 @@ Engineering Handover, `SH68F903A` Silicon Reference & Lessons Learned: **[`HANDO
 You do **not** need to install SDCC, Python, drivers, or any flashing software to deploy and configure this firmware in **Google Chrome** or **Microsoft Edge** (`89+`):
 
 1. **Get the Single-File WebHID Studio (Choose Either):**
-   - **Download 1 File from GitHub Releases (Works Offline via `file://`):** Download **[`chimera_km7_webhid_studio.html`](https://github.com/siujacky/chimera_km7_gpl_firmware/releases/latest/download/chimera_km7_webhid_studio.html)** from the **[Latest Release](https://github.com/siujacky/chimera_km7_gpl_firmware/releases/latest)** and double-click it in Chrome or Edge. The verified 28 KiB `v2.5.0` firmware binary (`SHA-256` checked via WebCrypto) is **embedded directly inside that single `.html` file**!
+   - **Download 1 File from GitHub Releases (Works Offline via `file://`):** Download **[`chimera_km7_webhid_studio.html`](https://github.com/siujacky/chimera_km7_gpl_firmware/releases/latest/download/chimera_km7_webhid_studio.html)** from the **[Latest Release](https://github.com/siujacky/chimera_km7_gpl_firmware/releases/latest)** and double-click it in Chrome or Edge. The verified 28 KiB `v2.5.1` firmware binary (`SHA-256` checked via WebCrypto) is **embedded directly inside that single `.html` file**!
    - **Or Open Hosted GitHub Pages (HTTPS):** <https://siujacky.github.io/chimera_km7_gpl_firmware/> *(when GitHub Pages is enabled under Settings $\rightarrow$ Pages $\rightarrow$ GitHub Actions)*.
 2. **1-Click Browser Firmware Flash (Windows & macOS — Pure WebHID):**
    - Scroll to **Card 7 (Firmware Flasher & Backup Studio)** and click **Enter ISP Mode (`0603:1020`)** *(works from both stock OEM firmware and unlocked GPLv3 firmware, or hold `Esc` while plugging in USB — which also recovers & wipes any forgotten lock password)*.
-   - Click **1-Click Flash Built-In GPLv3 v2.5.0**, pick **`0603:1020`** in the browser chooser, and wait ~3 seconds as it flashes, verifies, and reboots into `v2.5.0`!
+   - Click **1-Click Flash Built-In GPLv3 v2.5.1**, pick **`0603:1020`** in the browser chooser, and wait ~3 seconds as it flashes, verifies, and reboots into `v2.5.1`!
    - *(Linux note: install [`udev/62-sinowealth-isp.rules`](udev/62-sinowealth-isp.rules) for rootless WebHID configuration of `3402:0301`. Because Linux `usbhid` skips endpointless `bNumEndpoints=0` HID bootloaders like `0603:1020`, Linux browser flashing uses `python3 gui/chimera_km7_ui.py --web` + [`sinowisp`](https://github.com/karstx/sinowisp), or flash once from any Windows/macOS Chrome/Edge browser.)*
 3. **Configure Every Setting Live & Save to EEPROM:**
    - Click **Connect Keyboard (WebHID)** (`3402:0301`) to control 24-zone RGB (including **Per-Key Reactive Ripple** & **Thermal Typing Heatmap**), **Card 3 & Card 6: Dual-Layer Base + Programmable `Fn` Keymap**, **Card 4: Keyboard Password Lock & Custom Lock Key**, **Card 5: 10-Slot `Fn + Key` Text Macro Studio & Adjustable `1..20 ms` Typing Speed**, `1..1000 px` Smooth Mouse Keep-Awake & Square Boot Demo, Auto NumLock 3× Flash, Win-Lock, and WASD-Swap—then press **`Fn + S`** (or click **Save EEPROM (`Fn+S`)**) to save permanently!
 
-## Key Features (`v2.5.0`)
+## Key Features (`v2.5.1`)
 
+- **Interactive Physical LED (`Z00..Z23`) $\leftrightarrow$ Key Mapper & 1-LED Hardware Spotlight (`0xA4`/`0xA5`):**
+  - Open **[readme.html](readme.html)** and click **`LED <-> Key Physical Map (Z00..Z23)`**: every keycap shows its assigned LED zone (`Z00..Z23`), clicking any key (or pressing it physically) lights **ONLY its assigned LED** on your real keyboard so you can verify proximity, and **Calibrate Mode** steps `Z00 -> Z23` one glowing LED at a time so you can click/press the keys surrounding each physical LED and save your exact PCB LED map directly to keyboard EEPROM (`Sector 0x36 @ 0x6CA0`)!
 - **Per-Key Reactive RGB Typing Effects (`Fn + 6` Ripple & `Fn + 7` Thermal Heatmap):**
   - Driven by an exact 126-slot physical chassis coordinate lookup table (`k_slot_to_zone[126]` in `__code`) mapping non-linear PCB columns (`0..20`) to physical horizontal LED zones (`Z00..Z23`):
     - **Reactive Key Ripple (`RGB_MODE_RIPPLE = 6`, `Fn + 6`):** Up to 4 concurrent expanding color wavefronts radiate outward left & right from the exact key you strike.
@@ -110,6 +112,9 @@ make restore-stock  # Restore local stock OEM firmware backup if present
 
 ```bash
 ./build/chimera-km7-ctl info
+./build/chimera-km7-ctl rgb spotlight 0         # Light ONLY physical LED Z00 white (other 23 LEDs OFF)
+./build/chimera-km7-ctl rgb zonemap             # Show which keys map to each physical LED Z00..Z23
+./build/chimera-km7-ctl rgb map-key ESC 0 --save
 ./build/chimera-km7-ctl rgb mode ripple --color 00E5FF --speed 3 --save
 ./build/chimera-km7-ctl rgb mode heatmap --speed 2
 ./build/chimera-km7-ctl keymap set-fn H LEFT --save

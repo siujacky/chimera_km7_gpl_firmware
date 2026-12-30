@@ -99,7 +99,7 @@ static const __code uint8_t k_dev_desc[18] = {
     8u,                       /* bMaxPacketSize0 = 8 */
     (uint8_t)(CHIMERA_VID & 0xFFu), (uint8_t)(CHIMERA_VID >> 8),
     (uint8_t)(CHIMERA_PID & 0xFFu), (uint8_t)(CHIMERA_PID >> 8),
-    0x50u, 0x02u,             /* bcdDevice 2.50 (Reactive RGB + Programmable Fn Layer + Macro Speed) */
+    0x51u, 0x02u,             /* bcdDevice 2.51 (Live Physical LED-to-Key Zone Mapping) */
     1u, 2u, 3u,
     1u
 };
@@ -236,33 +236,41 @@ static void ep0_start_out(uint8_t target, uint16_t wlen)
 
 static void build_vendor08_tx(void)
 {
-    uint8_t i;
+    uint8_t i, slot, count;
+    uint8_t qcmd = s_query_cmd;
+    s_query_cmd  = 0u;
+
     for (i = 0u; i < REPORT_VENDOR_TOTAL_LEN; i++) {
         s_ep0_tx_buf[i] = 0u;
     }
     s_ep0_tx_buf[0] = REPORT_ID_VENDOR;
 
-    if (s_query_cmd == CMD08_GPL_READ_KEYMAP) {
-        uint8_t slot = s_query_arg;
-        uint8_t count = 0u;
+    if (qcmd == CMD08_GPL_READ_KEYMAP || qcmd == CMD08_GPL_READ_ZMAP) {
         __xdata uint8_t *dst = &s_ep0_tx_buf[4];
-        s_ep0_tx_buf[1] = CMD08_GPL_READ_KEYMAP;
+        slot  = s_query_arg;
+        count = 0u;
+        s_ep0_tx_buf[1] = qcmd;
         s_ep0_tx_buf[2] = slot;
-        while (count < 7u && slot < CHIMERA_KEYMAP_SLOTS) {
-            const __xdata uint8_t *kp = g_keymap[slot];
-            *dst++ = kp[0];
-            *dst++ = kp[1];
-            *dst++ = kp[2];
-            *dst++ = kp[3];
-            slot++;
-            count++;
+        if (qcmd == CMD08_GPL_READ_ZMAP) {
+            while (count < 28u && slot < CHIMERA_KEYMAP_SLOTS) {
+                *dst++ = g_slot_to_zone[slot++];
+                count++;
+            }
+        } else {
+            while (count < 7u && slot < CHIMERA_KEYMAP_SLOTS) {
+                const __xdata uint8_t *kp = g_keymap[slot++];
+                *dst++ = kp[0];
+                *dst++ = kp[1];
+                *dst++ = kp[2];
+                *dst++ = kp[3];
+                count++;
+            }
         }
         s_ep0_tx_buf[3] = count;
-        s_query_cmd = 0u;
         return;
     }
 
-    if (s_query_cmd == CMD08_GPL_GET_KEEPAWAKE) {
+    if (qcmd == CMD08_GPL_GET_KEEPAWAKE) {
         const __xdata uint8_t *ka_raw = (const __xdata uint8_t *)&g_ka_cfg;
         _Static_assert(sizeof(keepawake_cfg_t) == 15u, "keepawake_cfg_t must be 15 packed bytes");
         s_ep0_tx_buf[1] = CMD08_GPL_GET_KEEPAWAKE;
@@ -280,36 +288,34 @@ static void build_vendor08_tx(void)
         s_ep0_tx_buf[21] = ka_raw[4];
         s_ep0_tx_buf[22] = g_nvm_save_gen;
         s_ep0_tx_buf[23] = g_nvm_dirty;
-        s_query_cmd = 0u;
         return;
     }
 
-    if (s_query_cmd == CMD08_GPL_READ_ZONES) {
-        uint8_t z = s_query_arg;
-        uint8_t count = 0u;
+    if (qcmd == CMD08_GPL_READ_ZONES) {
         const __xdata uint8_t *rp = s_query_arg2 ? g_custom_r : g_zone_r;
         const __xdata uint8_t *gp = s_query_arg2 ? g_custom_g : g_zone_g;
         const __xdata uint8_t *bp = s_query_arg2 ? g_custom_b : g_zone_b;
         __xdata uint8_t *dst = &s_ep0_tx_buf[4];
+        slot  = s_query_arg;
+        count = 0u;
         s_ep0_tx_buf[1] = CMD08_GPL_READ_ZONES;
-        s_ep0_tx_buf[2] = z;
-        while (count < 9u && z < CHIMERA_RGB_ZONES) {
-            *dst++ = rp[z];
-            *dst++ = gp[z];
-            *dst++ = bp[z];
-            z++;
+        s_ep0_tx_buf[2] = slot;
+        while (count < 9u && slot < CHIMERA_RGB_ZONES) {
+            *dst++ = rp[slot];
+            *dst++ = gp[slot];
+            *dst++ = bp[slot];
+            slot++;
             count++;
         }
         s_ep0_tx_buf[3] = count;
-        s_query_cmd = 0u;
         return;
     }
 
-    if (s_query_cmd == CMD08_GPL_GET_SECURITY) {
+    if (qcmd == CMD08_GPL_GET_SECURITY) {
         const __xdata macro_slot_t *mp = g_macros;
-        uint8_t rec_state = g_sec_rec_mode;
-        if (rec_state == 0u && g_macro_rec_state != 0u) {
-            rec_state = (uint8_t)(2u + g_macro_rec_state);
+        count = g_sec_rec_mode;
+        if (count == 0u && g_macro_rec_state != 0u) {
+            count = (uint8_t)(2u + g_macro_rec_state);
         }
         s_ep0_tx_buf[1] = CMD08_GPL_GET_SECURITY;
         s_ep0_tx_buf[2] = g_kbd_locked ? 1u : 0u;
@@ -317,40 +323,37 @@ static void build_vendor08_tx(void)
         s_ep0_tx_buf[4] = g_sec_lock_slot;
         s_ep0_tx_buf[5] = g_sec_lock_use_fn ? 1u : 0u;
         s_ep0_tx_buf[6] = g_macro_used_count;
-        s_ep0_tx_buf[7] = rec_state;
+        s_ep0_tx_buf[7] = count;
         for (i = 0u; i < MACRO_SLOTS; i++, mp++) {
             s_ep0_tx_buf[8u + i]  = mp->trigger_kc;
             s_ep0_tx_buf[18u + i] = mp->len;
         }
         s_ep0_tx_buf[28] = g_typer_delay_ms;
-        s_query_cmd = 0u;
         return;
     }
 
-    if (s_query_cmd == CMD08_GPL_READ_MACRO && !g_kbd_locked) {
-        uint8_t idx = s_query_arg;
-        uint8_t off = s_query_arg2;
+    if (qcmd == CMD08_GPL_READ_MACRO && !g_kbd_locked) {
+        slot  = s_query_arg;
+        count = 0u;
         s_ep0_tx_buf[1] = CMD08_GPL_READ_MACRO;
-        s_ep0_tx_buf[2] = idx;
-        s_ep0_tx_buf[3] = off;
-        if (idx < MACRO_SLOTS) {
-            const __xdata macro_slot_t *ms = &g_macros[idx];
+        s_ep0_tx_buf[2] = slot;
+        s_ep0_tx_buf[3] = s_query_arg2;
+        if (slot < MACRO_SLOTS) {
+            const __xdata macro_slot_t *ms = &g_macros[slot];
             uint8_t tot = ms->len;
-            uint8_t cnt = 0u;
             s_ep0_tx_buf[4] = ms->trigger_kc;
             s_ep0_tx_buf[5] = tot;
-            if (off < tot) {
-                cnt = (uint8_t)(tot - off);
-                if (cnt > MACRO_CHUNK_MAX) {
-                    cnt = MACRO_CHUNK_MAX;
+            if (s_query_arg2 < tot) {
+                count = (uint8_t)(tot - s_query_arg2);
+                if (count > MACRO_CHUNK_MAX) {
+                    count = MACRO_CHUNK_MAX;
                 }
-                for (i = 0u; i < cnt; i++) {
-                    s_ep0_tx_buf[7u + i] = ms->text[(uint8_t)(off + i)];
+                for (i = 0u; i < count; i++) {
+                    s_ep0_tx_buf[7u + i] = ms->text[(uint8_t)(s_query_arg2 + i)];
                 }
             }
-            s_ep0_tx_buf[6] = cnt;
+            s_ep0_tx_buf[6] = count;
         }
-        s_query_cmd = 0u;
         return;
     }
 
@@ -402,8 +405,9 @@ static void handle_vendor08_rx_isr(void)
     }
     cmd = s_ep0_rx_buf[1];
 
-    if (cmd == CMD08_GPL_READ_ZONES || cmd == CMD08_GPL_READ_KEYMAP ||
-        cmd == CMD08_GPL_GET_KEEPAWAKE || cmd == CMD08_GPL_GET_SECURITY) {
+    if (cmd == CMD08_GPL_READ_ZONES || cmd == CMD08_GPL_READ_ZMAP ||
+        cmd == CMD08_GPL_READ_KEYMAP || cmd == CMD08_GPL_GET_KEEPAWAKE ||
+        cmd == CMD08_GPL_GET_SECURITY) {
         s_query_cmd  = cmd;
         s_query_arg  = s_ep0_rx_buf[2];
         s_query_arg2 = s_ep0_rx_buf[3];
@@ -506,6 +510,24 @@ static void handle_vendor08_rx_isr(void)
         }
         if (s_ep0_rx_buf[6]) { g_usb_flash_op = 1u; }
         goto mark_rgb_flush;
+    }
+
+    if (cmd == CMD08_GPL_WRITE_ZMAP) {
+        off = s_ep0_rx_buf[2];
+        cnt = s_ep0_rx_buf[3];
+        if (cnt > 0u && cnt <= 28u && (uint16_t)off + (uint16_t)cnt <= CHIMERA_KEYMAP_SLOTS) {
+            for (i = 0u; i < cnt; i++) {
+                z = s_ep0_rx_buf[5u + i];
+                if (z < CHIMERA_RGB_ZONES) {
+                    g_slot_to_zone[(uint8_t)(off + i)] = z;
+                }
+            }
+            g_nvm_dirty |= NVM_DIRTY_ZONES;
+            if (s_ep0_rx_buf[4]) {
+                g_usb_flash_op = 1u;
+            }
+        }
+        return;
     }
 
     if (cmd == CMD08_GPL_WRITE_KEY) {

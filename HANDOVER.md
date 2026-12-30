@@ -2,7 +2,7 @@
 
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
-This document is the complete **engineering handover, silicon hardware map, reverse-engineering reference, and hard-won lessons-learned playbook** for the **iBUYPOWER Chimera KM7** open-source GPLv3 firmware (`v2.5.0`) and host tooling (`WebHID Studio`, `chimera-km7-ctl`, `chimera_km7_ui.py`).
+This document is the complete **engineering handover, silicon hardware map, reverse-engineering reference, and hard-won lessons-learned playbook** for the **iBUYPOWER Chimera KM7** open-source GPLv3 firmware (`v2.5.1`) and host tooling (`WebHID Studio`, `chimera-km7-ctl`, `chimera_km7_ui.py`).
 
 It is written specifically so that **the next AI agent or human firmware engineer** can pick up this repository cold and safely modify, verify, flash, and release new firmware **without bricking the keyboard, corrupting 8051 ISR RAM, breaking clean-room GPLv3 licensing, or tripping SDCC compiler traps**.
 
@@ -79,7 +79,7 @@ flowchart LR
 | `0x6400..0x65FF` | `0x32` | `512 B` | `0x00` | **Text Macro Bank 1** — Header `4D 35 05 <chk>` + Slots `5..9` (`5 × 98 B = 490 B`). |
 | `0x6600..0x69FF` | `0x33..0x34` | `1,024 B` | `0x00` | **Wear-Leveled Settings Journal** — `32 × 32 B` append-only slots (`A5 5A <seq> ... <chk>`): RGB config, Win-Lock/WASD, Keep-Awake struct (`15 B`), `edit_zone`, `lock_slot ^ 0xFF`, `lock_use_fn | (typer_delay_ms << 2)`, and persistent `locked` bit. |
 | `0x6A00..0x6BFF` | `0x35` | `512 B` | Preloaded | **126-Slot Dual-Layer Matrix Keymap** — `128 × 4 B` (`[fn_attr, base_mod, base_code, fn_code]`; slot `127` magic `A5 5A 4B 32` `"K2"` with automatic migration from `v2.4` `"KM"`). Pre-populated at build time from `k_default_keymap` in `firmware/keymap.c` (including `F1..F12` consumer media bindings). |
-| `0x6C00..0x6DFF` | `0x36` | `512 B` | `0x00` | **Co-Managed Sector `0x36`:**<br>• `0x6C00..0x6C77`: 24-Zone Custom RGB Palette (`0xAA`, header `A5 5A` @ `+16`, `24 × 3 B` @ `+32`)<br>• `0x6C80..0x6C93`: **Write-Only Password Vault** (`50 57 <len> <chk> <kc0..kc15>`) |
+| `0x6C00..0x6DFF` | `0x36` | `512 B` | `0x00` | **Co-Managed Sector `0x36`:**<br>• `0x6C00..0x6C77`: 24-Zone Custom RGB Palette (`0xAA`, header `A5 5A` @ `+16`, `24 × 3 B` @ `+32`)<br>• `0x6C80..0x6C93`: **Write-Only Password Vault** (`50 57 <len> <chk> <kc0..kc15>`)<br>• `0x6CA0..0x6D1F`: **Calibrated 126-Slot $\rightarrow$ LED Zone Map** (`5A 4D` `"ZM"` + `g_slot_to_zone[126]`) |
 | `0x6E00..0x6FFF` | `0x37` | `512 B` | `0x00` | **Bootloader-Managed Relocation Sector — DO NOT ERASE OR WRITE AT RUNTIME!** Contains relocated app `LJMP` at `0x6FFB..0x6FFD` written by `sinowisp` / ISP bootloader. |
 | `0x7000..0x7FFF` | Hardware-Protected | `4,096 B` | Factory ROM | **Sino Wealth USB HID ISP Bootloader (`0603:1020`)**; software entry point **`0x7B00`** (`A = 0x5A`, `B = 0xA5`; lands at `0x7B0A` on valid key, warm-resets to `0x7000` on wrong key). |
 
