@@ -1,0 +1,55 @@
+name: Deploy WebHID Studio to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  deploy-pages:
+    name: Publish Zero-Install WebHID Studio
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Stage static WebHID site
+        run: |
+          mkdir -p _site/releases
+          cp readme.html _site/index.html
+          cp readme.html _site/readme.html
+          cp releases/chimera_km7_webhid_studio.html _site/releases/
+          cp releases/chimera_km7_gpl_isp.bin        _site/releases/
+          cp releases/chimera_km7_gpl_isp.hex        _site/releases/
+          touch _site/.nojekyll
+
+      - name: Setup Pages
+        id: pages_cfg
+        continue-on-error: true
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Upload Pages artifact
+        if: steps.pages_cfg.outcome == 'success'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        if: steps.pages_cfg.outcome == 'success'
+        id: deployment
+        uses: actions/deploy-pages@v4

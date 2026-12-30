@@ -4,6 +4,20 @@ Clean-room **GNU GPLv3+** 8051 keyboard firmware (built with **SDCC**), interact
 
 Repository: <https://github.com/siujacky/chimera_km7_gpl_firmware>
 
+## Zero-Install Quick Start (Deploy & Configure via WebHID — Nothing to Install!)
+
+You do **not** need to install SDCC, Python, drivers, or any flashing software to deploy and configure this firmware in **Google Chrome** or **Microsoft Edge** (`89+`):
+
+1. **Get the Single-File WebHID Studio (Choose Either):**
+   - **Download 1 File from GitHub Releases (Works Offline via `file://`):** Download **[`chimera_km7_webhid_studio.html`](https://github.com/siujacky/chimera_km7_gpl_firmware/releases/latest/download/chimera_km7_webhid_studio.html)** from the **[Latest Release](https://github.com/siujacky/chimera_km7_gpl_firmware/releases/latest)** and double-click it in Chrome or Edge. The verified 28 KiB `v2.3` firmware binary (`SHA-256` checked) is **embedded directly inside that single `.html` file**!
+   - **Or Open Hosted GitHub Pages (HTTPS):** <https://siujacky.github.io/chimera_km7_gpl_firmware/> *(when GitHub Pages is enabled under Settings $\rightarrow$ Pages $\rightarrow$ GitHub Actions)*.
+2. **1-Click Browser Firmware Flash (Windows & macOS — Pure WebHID):**
+   - In **Section 3 (WebHID Browser Firmware Update & Stock Backup)**, click **Step 1: Jump Keyboard (`3402:0301`) $\rightarrow$ ISP Bootloader (`0603:1020`)** *(works from both stock OEM firmware and GPLv3 firmware, or hold `Esc` while plugging in USB)*.
+   - Click **1-Click Flash Built-In GPLv3 v2.3 Firmware**, pick **`0603:1020`** in the browser chooser, and wait ~3 seconds as it flashes, verifies, and reboots into `v2.3`!
+   - *(Linux note: install [`udev/62-sinowealth-isp.rules`](udev/62-sinowealth-isp.rules) for rootless WebHID configuration of `3402:0301`. Because Linux `usbhid` skips endpointless `bNumEndpoints=0` HID bootloaders like `0603:1020`, Linux browser flashing uses `python3 gui/chimera_km7_ui.py --web` + [`sinowisp`](https://github.com/karstx/sinowisp), or flash once from any Windows/macOS Chrome/Edge browser.)*
+3. **Configure Every Setting Live & Save to EEPROM:**
+   - Click **Connect Keyboard (WebHID)** (`3402:0301`) to control 24-zone RGB, `1..1000 px` Smooth Mouse Keep-Awake & Square Boot Demo, Auto NumLock 3× Flash, Win-Lock, WASD-Swap, and the 126-slot Live Matrix Keymap Remapper—then press **`Fn + S`** (or click **Save All to EEPROM**) to save permanently!
+
 ## Key Features (`v2.3`)
 
 - **Explicit `Fn + S` EEPROM Save (Zero Unwanted Writes):** Experiment freely in RAM—settings only write to the wear-leveled 32-slot `SH68F903A` EEPROM journal (`0x6600..0x6DFF`) when you press **`Fn + S`** (flashes **Green ×2**) or explicitly invoke `save` / `--save` / **Save to EEPROM**. Press **`Fn + R`** anytime to reload your saved EEPROM profile (flashes **Cyan ×2**).

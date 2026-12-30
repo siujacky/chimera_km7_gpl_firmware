@@ -34,6 +34,7 @@ $(BUILD_DIR)/firmware.ihx: $(FW_OBJS)
 
 firmware: $(BUILD_DIR)/firmware.ihx
 	$(PYTHON) tools/make_image.py $(BUILD_DIR)/firmware.ihx firmware/keymap.c $(STOCK_BL) $(OUT_PREF)
+	$(PYTHON) tools/embed_firmware_html.py $(OUT_PREF)_isp.bin $(OUT_PREF)_isp.hex readme.html
 
 cli: $(CLI_BIN)
 

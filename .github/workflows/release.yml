@@ -1,0 +1,108 @@
+name: Build & Publish Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build GPLv3 Firmware & Standalone WebHID Studio
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install SDCC, uCsim 8051 simulator, and GCC
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y sdcc sdcc-ucsim gcc make python3
+
+      - name: Build firmware, embed into single-file WebHID HTML & run uCsim verification
+        run: |
+          make -j"$(nproc)" all STOCK_BL=-
+          make check STOCK_BL=-
+
+      - name: Verify standalone WebHID HTML embeds full 28 KiB firmware & valid JS
+        run: |
+          python3 - <<'PY'
+          import base64, hashlib, re, subprocess, tempfile
+          html = open("releases/chimera_km7_webhid_studio.html", "r", encoding="utf-8").read()
+          fw = open("releases/chimera_km7_gpl_isp.bin", "rb").read()
+          assert len(fw) == 28672, f"Unexpected firmware size: {len(fw)}"
+          scripts = re.findall(r"<script[^>]*>(.*?)</script>", html, re.S)
+          assert scripts, "No <script> block found!"
+          with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as tf:
+              tf.write("\n".join(scripts))
+              js_path = tf.name
+          subprocess.run(["node", "--check", js_path], check=True)
+          m_sha = re.search(r'const EMBEDDED_FW_SHA256 = "([0-9a-f]{64})";', html)
+          assert m_sha and m_sha.group(1) == hashlib.sha256(fw).hexdigest(), "SHA-256 mismatch!"
+          b64_chunks = re.findall(r'"([A-Za-z0-9+/=]+)"', html.split("const EMBEDDED_FW_B64 = [")[1].split("].join")[0])
+          decoded = base64.b64decode("".join(b64_chunks))
+          assert decoded == fw, "Decoded embedded Base64 firmware does not match ISP binary!"
+          print(f"[ok] Standalone WebHID HTML verified ({len(html)} bytes, JS valid, SHA256={m_sha.group(1)})")
+          PY
+
+      - name: Stage release artifacts
+        run: |
+          mkdir -p dist
+          cp releases/chimera_km7_webhid_studio.html dist/chimera_km7_webhid_studio.html
+          cp releases/chimera_km7_gpl_isp.bin        dist/chimera_km7_gpl_isp.bin
+          cp releases/chimera_km7_gpl_isp.hex        dist/chimera_km7_gpl_isp.hex
+          cp gui/chimera_km7_ui.py                   dist/chimera_km7_ui.py
+          cp build/chimera-km7-ctl                   dist/chimera-km7-ctl-linux-x86_64
+          cp udev/62-sinowealth-isp.rules            dist/62-sinowealth-isp.rules
+          chmod +x dist/chimera_km7_ui.py dist/chimera-km7-ctl-linux-x86_64
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          ls -lh dist/
+          cat dist/SHA256SUMS.txt
+
+      - name: Upload workflow build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chimera-km7-release-bundle
+          path: dist/*
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist/*
+          body: |
+            ## Zero-Install WebHID Deployment & Configuration (Nothing to Install!)
+
+            **`chimera_km7_webhid_studio.html`** is a **100% self-contained single-file WebHID app** with the verified 28 KiB GPLv3 `v2.3` `SH68F903A` firmware embedded directly inside the HTML file (with SHA-256 verification).
+
+            ### Quick Start — Windows & macOS (Zero Software / Zero Drivers)
+            1. Download **[`chimera_km7_webhid_studio.html`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/chimera_km7_webhid_studio.html)** below *(just that 1 file!)* and double-click it to open in **Google Chrome** or **Microsoft Edge** (`89+`).
+               *(Or open directly online if GitHub Pages is active: `https://siujacky.github.io/chimera_km7_gpl_firmware/`)*
+            2. **To Deploy / Flash Firmware in Your Browser:**
+               - Go to **Section 3 (WebHID Browser Firmware Update & Stock Backup)**.
+               - If your keyboard is still running factory OEM firmware or already running GPLv3 firmware, click **Step 1: Jump Keyboard (`3402:0301`) -> ISP Bootloader (`0603:1020`)** *(or hold `Esc` while plugging in the USB cable)*.
+               - Click **1-Click Flash Built-In GPLv3 v2.3 Firmware** and select **`0603:1020`** in the browser popup. The keyboard flashes, verifies, and reboots into `v2.3` in ~3 seconds!
+            3. **To Configure Live Settings & Save to EEPROM:**
+               - Click **Connect Keyboard (WebHID)** at the top right and select **`Chimera KM7 GPL Keyboard (3402:0301)`**.
+               - Configure 24-zone RGB, `1..1000 px` Smooth Mouse Keep-Awake & Boot Square Demo, Auto NumLock 3× Flash, Win-Lock, WASD-Swap, and the 126-slot Live Keymap Remapper.
+               - Press **`Fn + S`** on the keyboard *(or click **Save All to EEPROM (`Fn + S`)**)* to persist settings across power cycles (**blinks Green ×2**).
+               - Press **`Fn + P`** to type out your full live config as text, or **`Fn + H`** to type out the Quick Guide!
+
+            ### Quick Start — Linux
+            - Copy **`62-sinowealth-isp.rules`** to `/etc/udev/rules.d/62-sinowealth-isp.rules` and run `sudo udevadm control --reload-rules && sudo udevadm trigger` so Chrome/Edge WebHID can configure `3402:0301` without `sudo`.
+            - *Linux ISP Flashing Note:* Linux `usbhid` does not create `/dev/hidraw` for endpointless (`bNumEndpoints=0`) HID bootloaders (`0603:1020`). On Linux, either flash once from a Windows/macOS browser via `chimera_km7_webhid_studio.html`, or run `python3 chimera_km7_ui.py --web` (with [`sinowisp`](https://github.com/karstx/sinowisp)) for 1-click browser backup & flashing.
+
+            ### Included Release Assets
+            | File | Purpose |
+            | :--- | :--- |
+            | **`chimera_km7_webhid_studio.html`** | **Recommended:** Single-file Zero-Install WebHID Flasher, Configurator & Interactive Manual (embeds `v2.3` firmware!) |
+            | `chimera_km7_gpl_isp.bin` | Standalone 28,672-byte `SH68F903A` ISP firmware binary (`0x0000..0x6FFF`) |
+            | `chimera_km7_gpl_isp.hex` | Standalone Intel HEX `SH68F903A` ISP firmware image |
+            | `chimera_km7_ui.py` | Zero-dependency Cross-Platform Python GUI + CLI + Local Web Server (Windows & Linux) |
+            | `chimera-km7-ctl-linux-x86_64` | Native Linux `hidraw` C CLI utility |
+            | `62-sinowealth-isp.rules` | Linux `uaccess` udev rules for rootless WebHID & CLI access |
+            | `SHA256SUMS.txt` | SHA-256 checksums for all release assets |

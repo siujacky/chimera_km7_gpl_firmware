@@ -1,0 +1,1930 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chimera KM7 GPLv3 Firmware v2.3 — Full WebHID Studio, Flasher &amp; User Guide</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --panel-2: #1f2630;
+    --border: #30363d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #00e5ff;
+    --green: #2ea043;
+    --green-hi: #3fb950;
+    --amber: #d29922;
+    --magenta: #ff2eb2;
+    --purple: #a371f7;
+    --danger: #f85149;
+    --radius: 10px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.5;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 20px; }
+
+  header {
+    background: linear-gradient(135deg, #141b26 0%, #1a1429 100%);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px 24px;
+    margin-bottom: 18px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  header h1 { margin: 0 0 4px 0; font-size: 1.45rem; }
+  header .sub { color: var(--muted); font-size: 0.92rem; }
+  .top-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+  button, .btn {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 8px 13px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    font-family: inherit;
+  }
+  button:hover { border-color: var(--accent); background: #263040; }
+  button.primary { background: #007799; border-color: var(--accent); color: #fff; }
+  button.primary:hover { background: #0095bf; }
+  button.save-btn { background: #1f6f34; border-color: var(--green-hi); color: #fff; }
+  button.save-btn:hover { background: #298a42; }
+  button.warn-btn { background: #5a3e0c; border-color: var(--amber); color: #ffd980; }
+  button.danger-btn { background: #491a1c; border-color: var(--danger); color: #ffb3b0; }
+
+  .status-bar {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 16px;
+    margin-bottom: 18px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.9rem;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+  }
+  .pill.saved { border-color: var(--green-hi); color: #7ee787; background: rgba(46,160,67,0.15); }
+  .pill.unsaved { border-color: var(--amber); color: #f2cc60; background: rgba(210,153,34,0.16); }
+  .pill.offline { border-color: var(--muted); color: var(--muted); }
+
+  .section {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+    margin-bottom: 18px;
+  }
+  .section h2 {
+    margin: 0 0 12px 0;
+    font-size: 1.12rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* 24-Zone LED Strip */
+  .zone-strip {
+    display: grid;
+    grid-template-columns: repeat(24, 1fr);
+    gap: 5px;
+    margin: 10px 0 12px 0;
+  }
+  @media (max-width: 820px) {
+    .zone-strip { grid-template-columns: repeat(12, 1fr); }
+  }
+  .zone-tile {
+    height: 40px;
+    border-radius: 6px;
+    border: 2px solid rgba(255,255,255,0.2);
+    cursor: pointer;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.68rem;
+    font-family: var(--mono);
+    font-weight: 700;
+    text-shadow: 0 1px 3px #000, 0 0 4px #000;
+    user-select: none;
+  }
+  .zone-tile.selected { border-color: #fff; box-shadow: 0 0 10px var(--accent); transform: translateY(-2px); }
+  .zone-badge {
+    font-size: 0.58rem;
+    padding: 0 3px;
+    border-radius: 3px;
+    background: rgba(0,0,0,0.65);
+    line-height: 1.15;
+  }
+
+  /* Visual 104-Key Keyboard */
+  .kb-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .kb-filter.active { background: #007799; border-color: var(--accent); color: #fff; }
+  .kb-scroll { overflow-x: auto; padding-bottom: 6px; }
+  .kb-board {
+    min-width: 960px;
+    background: #0a0d12;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .kb-row { display: flex; gap: 5px; }
+  .kb-gap { width: 14px; flex-shrink: 0; }
+  .key {
+    height: 44px;
+    min-width: 40px;
+    flex: 1;
+    background: #1a2029;
+    border: 1px solid #2e3744;
+    border-bottom-width: 3px;
+    border-radius: 6px;
+    padding: 3px 5px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    cursor: pointer;
+    user-select: none;
+    transition: all 0.12s ease;
+    position: relative;
+  }
+  .key:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .key.selected { outline: 2px solid #fff; }
+  .key .k-top { font-size: 0.72rem; font-weight: 700; color: #dbe3ec; }
+  .key .k-fn { font-size: 0.61rem; font-weight: 700; line-height: 1.1; color: var(--accent); }
+  .key.cat-eeprom { background: #132a1c; border-color: #2ea043; }
+  .key.cat-eeprom .k-fn { color: #7ee787; }
+  .key.cat-typer { background: #261a38; border-color: #a371f7; }
+  .key.cat-typer .k-fn { color: #d2a8ff; }
+  .key.cat-mouse { background: #2b1426; border-color: #ff2eb2; }
+  .key.cat-mouse .k-fn { color: #ff8ad4; }
+  .key.cat-numlock { background: #2b2110; border-color: #d29922; }
+  .key.cat-numlock .k-fn { color: #f2cc60; }
+  .key.cat-rgb { background: #102630; border-color: #00e5ff; }
+  .key.cat-rgb .k-fn { color: #79f2ff; }
+  .key.cat-sys { background: #2c1618; border-color: #f85149; }
+  .key.cat-sys .k-fn { color: #ffa198; }
+  .key.fn-key { background: #004d66; border-color: var(--accent); }
+  .key.dimmed { opacity: 0.28; }
+
+  .key-detail {
+    margin-top: 10px;
+    padding: 10px 14px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.9rem;
+  }
+
+  /* 3-Column Config Cards */
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+    gap: 16px;
+    margin-bottom: 18px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .card h3 { margin: 0 0 4px 0; font-size: 1.04rem; }
+  .field {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 0.88rem;
+  }
+  .field label { color: #c9d1d9; }
+  input[type="number"], input[type="text"], select {
+    background: #0d1117;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 0.88rem;
+    font-family: var(--mono);
+  }
+  input[type="color"] {
+    width: 42px;
+    height: 30px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: transparent;
+    cursor: pointer;
+    padding: 0;
+  }
+  input[type="range"] { flex: 1; accent-color: var(--accent); }
+  .preset-row { display: flex; flex-wrap: wrap; gap: 5px; }
+  .preset-row button { padding: 4px 8px; font-size: 0.77rem; }
+  .card-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+
+  /* Command Generator */
+  .cmd-tabs { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+  .cmd-tab.active { background: #007799; border-color: var(--accent); color: #fff; }
+  pre.cmd-box {
+    background: #090c10;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 13px 15px;
+    font-family: var(--mono);
+    font-size: 0.84rem;
+    overflow-x: auto;
+    margin: 0;
+    color: #a5d6ff;
+    white-space: pre-wrap;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.87rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  th { color: var(--accent); background: rgba(255,255,255,0.02); }
+  code, kbd {
+    font-family: var(--mono);
+    background: #0d1117;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 1px 6px;
+    font-size: 0.82rem;
+  }
+  kbd { color: #79f2ff; border-bottom-width: 2px; }
+  .notice {
+    font-size: 0.84rem;
+    color: var(--muted);
+    background: rgba(0, 229, 255, 0.06);
+    border: 1px solid rgba(0, 229, 255, 0.25);
+    border-radius: 8px;
+    padding: 10px 13px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Chimera KM7 Open-Source GPLv3 Firmware <code>v2.3</code> — Full WebHID Studio</h1>
+      <div class="sub">
+        USB <code>3402:0301</code> &bull; Sino Wealth <code>SH68F903A</code> &bull;
+        100% Live WebHID Settings, 126-Slot Keymap &amp; Firmware Flasher &bull;
+        <a href="https://github.com/siujacky/chimera_km7_gpl_firmware" target="_blank" rel="noopener">github.com/siujacky/chimera_km7_gpl_firmware</a>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="btnConnect" class="primary" onclick="connectWebHID()">Connect Keyboard (WebHID)</button>
+      <button class="save-btn" onclick="saveEEPROM()" title="Same as pressing Fn + S on the keyboard">Save EEPROM (Fn+S)</button>
+      <button onclick="reloadEEPROM()" title="Same as pressing Fn + R on the keyboard">Reload (Fn+R)</button>
+      <button class="warn-btn" onclick="resetDefaults(false)" title="Same as pressing Fn + Esc on the keyboard">Reset RAM (Fn+Esc)</button>
+      <button onclick="triggerAction(4)" title="Types full live configuration into active editor (Fn + P)">Type Config (Fn+P)</button>
+      <button onclick="triggerAction(5)" title="Types Quick Guide into active editor (Fn + H)">Type Guide (Fn+H)</button>
+    </div>
+  </header>
+
+  <div class="status-bar">
+    <div>
+      <strong>Status:</strong>
+      <span id="connText">Offline Mode — Interactive Shortcut Explorer &amp; Command Builder ready</span>
+    </div>
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+      <label style="font-size:0.8rem; color:var(--muted); display:inline-flex; align-items:center; gap:4px;">
+        <input type="checkbox" id="autoPoll" checked> Live Poll
+      </label>
+      <span id="timerPill" class="pill offline">Timers: --</span>
+      <span id="eepromPill" class="pill offline">EEPROM: Press Fn+S to Save</span>
+      <span id="fwPill" class="pill offline">FW v2.3</span>
+    </div>
+  </div>
+
+  <div id="webhidHint" class="notice" style="margin-bottom:18px;">
+    <strong>Zero-Install Deployment &amp; Configuration:</strong>
+    Just open this single HTML file in <strong>Google Chrome, Microsoft Edge, Brave, or Opera</strong> (works directly from GitHub Pages HTTPS, a downloaded Release <code>.html</code> file via <code>file://</code>, or <code>make web</code>)!
+    The verified 28 KiB <strong>GPLv3 v2.3 firmware binary is embedded directly inside this page</strong> — click <strong>Connect Keyboard (WebHID)</strong> to configure all live settings, or click <strong>1-Click Flash Built-In GPLv3 v2.3</strong> below to deploy with zero software installed.
+  </div>
+
+  <!-- Interactive 24-Zone LED Bar & 104-Key Keyboard Explorer -->
+  <div class="section">
+    <h2>
+      <span>Interactive 104-Key <kbd>Fn</kbd> Shortcut Map &amp; 24-Zone RGB Preview</span>
+      <span style="font-size:0.82rem; color:var(--muted); font-weight:400;">Click any LED tile or keyboard key to inspect, preview, or remap</span>
+    </h2>
+
+    <div class="zone-strip" id="zoneStrip"></div>
+    <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:14px; font-size:0.84rem;">
+      <span>Selected Zone: <strong id="selZoneLbl">Z00</strong></span>
+      <input type="color" id="zoneColorPicker" value="#00ffdc" onchange="paintSelectedZone(this.value)">
+      <button onclick="paintSelectedZone(document.getElementById('zoneColorPicker').value)">Paint Selected Zone</button>
+      <button onclick="paintAllZones()">Fill All 24 Zones</button>
+      <button onclick="applyGradientZones()">Apply 24-Zone Gradient</button>
+      <span style="color:var(--muted); margin-left:auto;">(<kbd>M</kbd> = Mouse Move LED Zone, <kbd>N</kbd> = NumLock Flash LED Zone)</span>
+    </div>
+
+    <div class="kb-filters" id="kbFilters">
+      <button class="kb-filter active" onclick="setFilter('all', this)">All Fn Shortcuts</button>
+      <button class="kb-filter" onclick="setFilter('eeprom', this)">EEPROM Save / Reload (Fn+S / Fn+R)</button>
+      <button class="kb-filter" onclick="setFilter('typer', this)">Type Config / Guide (Fn+P / Fn+H)</button>
+      <button class="kb-filter" onclick="setFilter('mouse', this)">Mouse Keep-Awake (Fn+M / Range)</button>
+      <button class="kb-filter" onclick="setFilter('numlock', this)">NumLock Flash (Fn+N)</button>
+      <button class="kb-filter" onclick="setFilter('rgb', this)">24-Zone RGB Lighting</button>
+      <button class="kb-filter" onclick="setFilter('sys', this)">Locks, Reset &amp; ISP</button>
+    </div>
+
+    <div class="kb-scroll">
+      <div class="kb-board" id="kbBoard"></div>
+    </div>
+
+    <div class="key-detail" id="keyDetail">
+      <div>
+        <strong id="kdTitle">Fn + S — Explicit Save All Settings to EEPROM</strong>
+        <div id="kdDesc" style="color:var(--muted); font-size:0.85rem;">
+          Writes all current RAM settings (RGB, 24 custom zones, Mouse Keep-Awake, NumLock Keep-Awake, Win-Lock, WASD-Swap, and Keymap) to wear-leveled SH68F903A EEPROM and flashes all LEDs Green ×2.
+        </div>
+      </div>
+      <div style="font-family:var(--mono); font-size:0.82rem; color:var(--accent);" id="kdSlot">Matrix Slot: 48 (P3.0 × P7.0)</div>
+    </div>
+  </div>
+
+  <!-- 3 Configuration Cards -->
+  <div class="grid-3">
+    <!-- Card 1: Mouse Move Keep-Awake -->
+    <div class="card">
+      <h3>1. Mouse Move Keep-Awake &amp; Square Demo</h3>
+      <div class="field">
+        <label><input type="checkbox" id="mEn" onchange="syncCommands()"> Enable Auto Mouse Move (<kbd>Fn+M</kbd>)</label>
+        <label><input type="checkbox" id="mBoot" checked onchange="syncCommands()"> Startup Demo (<kbd>Fn+B</kbd>)</label>
+      </div>
+      <div class="field">
+        <label>Move Range (<kbd>Fn+&uarr;/&darr;</kbd>):</label>
+        <input type="range" id="mStepRange" min="1" max="1000" value="60" oninput="document.getElementById('mStep').value=this.value; syncCommands()">
+        <input type="number" id="mStep" min="1" max="1000" value="60" style="width:76px" oninput="document.getElementById('mStepRange').value=this.value; syncCommands()"> <span>px</span>
+      </div>
+      <div class="preset-row">
+        <button onclick="setMouseStep(2)">2px Stealth</button>
+        <button onclick="setMouseStep(25)">25px Small</button>
+        <button onclick="setMouseStep(60)">60px Med</button>
+        <button onclick="setMouseStep(150)">150px Large</button>
+        <button onclick="setMouseStep(300)">300px Wide</button>
+        <button onclick="setMouseStep(600)">600px Huge</button>
+      </div>
+      <div class="field">
+        <label>Interval (<kbd>Fn+[ / ]</kbd>):</label>
+        <div><input type="number" id="mInt" min="1" max="3600" value="30" style="width:82px" oninput="syncCommands()"> sec</div>
+      </div>
+      <div class="field">
+        <label>Mouse LED Zone (<kbd>Fn+, / .</kbd>) &amp; Color (<kbd>Fn+/</kbd>):</label>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <span>Z</span><input type="number" id="mZone" min="0" max="23" value="23" style="width:58px" oninput="renderZones(); syncCommands()">
+          <input type="color" id="mColor" value="#ff00b4" oninput="syncCommands()">
+        </div>
+      </div>
+      <div class="card-actions">
+        <button class="primary" onclick="applyKeepAwake(false)">Apply Live (RAM)</button>
+        <button onclick="triggerAction(1)">Run Demo (<kbd>Fn+D</kbd>)</button>
+        <button onclick="triggerAction(2)">Test Move</button>
+      </div>
+    </div>
+
+    <!-- Card 2: Auto Num Lock Flash -->
+    <div class="card">
+      <h3>2. Auto Num Lock Double-Tap &amp; 3&times; LED Flash</h3>
+      <div class="field">
+        <label><input type="checkbox" id="nEn" onchange="syncCommands()"> Enable Auto Num Lock Keep-Awake (<kbd>Fn+N</kbd>)</label>
+      </div>
+      <div style="font-size:0.82rem; color:var(--muted);">
+        Taps <code>KC_NUM_LOCK</code> twice so Num Lock always returns to its original state while blinking both the physical Num Lock indicator LED and your chosen RGB zone 3 times.
+      </div>
+      <div class="field">
+        <label>Interval (<kbd>Fn+; / '</kbd>):</label>
+        <div><input type="number" id="nInt" min="1" max="3600" value="30" style="width:82px" oninput="syncCommands()"> sec</div>
+      </div>
+      <div class="field">
+        <label>Flash LED Zone (<kbd>Fn+K / L</kbd>) &amp; Color (<kbd>Fn+O</kbd>):</label>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <span>Z</span><input type="number" id="nZone" min="0" max="23" value="0" style="width:58px" oninput="renderZones(); syncCommands()">
+          <input type="color" id="nColor" value="#ffaa00" oninput="syncCommands()">
+        </div>
+      </div>
+      <div class="card-actions" style="margin-top:auto;">
+        <button class="primary" onclick="applyKeepAwake(false)">Apply Live (RAM)</button>
+        <button onclick="triggerAction(3)">Test 3&times; Flash (<kbd>Fn+T</kbd>)</button>
+      </div>
+    </div>
+
+    <!-- Card 3: 24-Zone RGB & Keymap Remapping -->
+    <div class="card">
+      <h3>3. RGB Lighting &amp; Live Keymap Remap</h3>
+      <div class="field">
+        <label>RGB Mode (<kbd>Fn+1..5/0</kbd>):</label>
+        <select id="rgbMode" onchange="syncCommands()">
+          <option value="0">0 — Off (Fn+0)</option>
+          <option value="1" selected>1 — Rainbow Wave (Fn+1)</option>
+          <option value="2">2 — Static Color (Fn+2)</option>
+          <option value="3">3 — Breathe (Fn+3)</option>
+          <option value="4">4 — Spectrum Cycle (Fn+4)</option>
+          <option value="5">5 — Custom 24-Zone (Fn+5)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Brightness (<kbd>Fn+PgUp/Dn</kbd>):</label>
+        <input type="range" id="rgbBr" min="0" max="4" value="4" oninput="document.getElementById('rgbBrVal').textContent=this.value+'/4'; syncCommands()">
+        <span id="rgbBrVal" style="font-family:var(--mono)">4/4</span>
+      </div>
+      <div class="field">
+        <label>Speed (<kbd>Fn+&larr;/&rarr;</kbd>):</label>
+        <input type="range" id="rgbSpd" min="0" max="4" value="2" oninput="document.getElementById('rgbSpdVal').textContent=this.value+'/4'; syncCommands()">
+        <span id="rgbSpdVal" style="font-family:var(--mono)">2/4</span>
+      </div>
+      <div class="field">
+        <label>Primary / Gradient End RGB:</label>
+        <div style="display:flex; gap:6px;">
+          <input type="color" id="rgbCol1" value="#00ffdc" oninput="syncCommands()">
+          <input type="color" id="rgbCol2" value="#ff00aa" oninput="syncCommands()">
+          <button class="primary" onclick="applyRGB(false)">Apply RGB</button>
+        </div>
+      </div>
+      <hr style="border:0; border-top:1px solid var(--border); width:100%; margin:2px 0;">
+      <div class="field" style="flex-wrap:wrap;">
+        <label><input type="checkbox" id="chkWinLock" onchange="applyLocks(false)"> Win-Lock (<kbd>Fn+Win</kbd>)</label>
+        <label><input type="checkbox" id="chkWasd" onchange="applyLocks(false)"> WASD&harr;Arrows (<kbd>Fn+W</kbd>)</label>
+        <label><input type="checkbox" id="chkMute" onchange="applyLocks(false)"> Mute LEDs (<kbd>Fn+Pause</kbd>)</label>
+      </div>
+      <hr style="border:0; border-top:1px solid var(--border); width:100%; margin:2px 0;">
+      <div class="field">
+        <label>Remap Slot:</label>
+        <input type="number" id="kmSlot" min="0" max="125" value="114" style="width:68px" oninput="syncCommands()">
+        <span>&rarr;</span>
+        <select id="kmTarget" onchange="syncCommands()"></select>
+        <button onclick="applyKeyRemap()">Remap</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live 126-Slot Keymap Table & Firmware Flasher / Backup Studio -->
+  <div class="grid-3">
+    <!-- Full 126-Slot Live Keymap Inspector -->
+    <div class="card">
+      <h3>4. Live 126-Slot Matrix Keymap Inspector (WebHID)</h3>
+      <div style="font-size:0.83rem; color:var(--muted);">
+        Reads all 126 physical matrix slots (<code>21 cols &times; 6 rows</code>) directly from keyboard RAM/EEPROM over WebHID. Click any row to load it into the Remap box!
+      </div>
+      <div class="card-actions">
+        <button class="primary" onclick="loadFullKeymap()">Load All 126 Slots from Keyboard</button>
+        <span id="kmCountLbl" style="font-size:0.82rem; color:var(--muted); align-self:center;">Not loaded yet</span>
+      </div>
+      <div style="max-height:220px; overflow-y:auto; border:1px solid var(--border); border-radius:7px; background:#090c10;">
+        <table id="kmTable" style="font-size:0.8rem;">
+          <thead><tr><th>Slot</th><th>Col &times; Row</th><th>HID Hex</th><th>Live Binding</th></tr></thead>
+          <tbody id="kmTableBody">
+            <tr><td colspan="4" style="color:var(--muted);">Connect WebHID and click "Load All 126 Slots from Keyboard"</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Firmware Flasher & Backup Studio -->
+    <div class="card" style="grid-column: span 2;">
+      <h3>5. Firmware Flasher &amp; Backup Studio (Pure Browser WebHID ISP + Linux Bridge)</h3>
+      <div style="font-size:0.83rem; color:var(--muted);" id="ispModeBanner">
+        Checking ISP flashing transport...
+        On <strong>Windows &amp; macOS</strong>, pure browser <strong>WebHID</strong> flashes the Sino Wealth <code>0603:1020</code> ISP bootloader directly (even from GitHub Pages HTTPS!).
+        On <strong>Linux</strong> (where kernel <code>usbhid</code> skips 0-endpoint <code>0603:1020</code>), run <code>make web</code> (<code>python3 gui/chimera_km7_ui.py --web</code>) to enable 1-click browser backup &amp; flashing via the local <code>sinowisp</code> bridge.
+      </div>
+      <div class="field" style="flex-wrap:wrap; gap:8px;">
+        <div>
+          <label>Custom Firmware (<code>.bin</code> 28 KiB or <code>.hex</code>):</label>
+          <input type="file" id="fwFile" accept=".bin,.hex,.ihx" style="font-size:0.82rem;">
+        </div>
+        <div class="card-actions">
+          <button class="save-btn" onclick="flashBuiltInFirmware()">1-Click Flash Built-In GPLv3 v2.3</button>
+          <button class="primary" onclick="flashSelectedFile()">Flash Selected .bin / .hex</button>
+          <button onclick="downloadBuiltInFirmware()">Download Built-In .bin</button>
+          <button onclick="backupFirmware()">Backup Current Firmware (.bin)</button>
+          <button class="warn-btn" onclick="enterBootloaderOnly()">Enter ISP Mode (0603:1020)</button>
+        </div>
+      </div>
+      <div style="width:100%; background:#090c10; border:1px solid var(--border); border-radius:999px; height:12px; overflow:hidden;">
+        <div id="ispProg" style="width:0%; height:100%; background:linear-gradient(90deg,#00e5ff,#3fb950); transition:width 0.15s;"></div>
+      </div>
+      <pre class="cmd-box" id="ispLog" style="max-height:150px; overflow-y:auto; font-size:0.78rem;">[ISP Ready] Pre-flight safety checks (28,672 B size, 0x0000 LJMP vector, 14-page readback verify before enable) active.</pre>
+    </div>
+  </div>
+
+  <!-- Live Command & Fn Recipe Generator -->
+  <div class="section">
+    <h2>
+      <span>Ready-to-Use Steps &amp; Command Line Generator (Auto-Updates Above)</span>
+      <button onclick="copyCmdBox()">Copy Active Recipe</button>
+    </h2>
+    <div class="cmd-tabs">
+      <button class="cmd-tab active" onclick="setCmdTab('fn', this)">Onboard Keyboard Only (Fn Keys)</button>
+      <button class="cmd-tab" onclick="setCmdTab('linux', this)">Linux CLI (chimera-km7-ctl)</button>
+      <button class="cmd-tab" onclick="setCmdTab('win', this)">Windows &amp; Linux Python CLI / GUI</button>
+    </div>
+    <pre class="cmd-box" id="cmdBox"></pre>
+  </div>
+
+  <!-- Complete Keyboard Shortcut Reference -->
+  <div class="section">
+    <h2>Complete Onboard <kbd>Fn</kbd> Shortcut Reference (100% Hardware Configurable)</h2>
+    <table>
+      <thead>
+        <tr><th>Category</th><th>Keyboard Shortcut</th><th>Function &amp; Visual Feedback</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>EEPROM Save / Reload</strong></td><td><kbd>Fn + S</kbd></td><td><strong>Explicit Save Setting Key:</strong> Saves all current RGB, 24 custom zones, Mouse Keep-Awake, NumLock Keep-Awake, Win-Lock, WASD-Swap, and Keymap to SH68F903A EEPROM (blinks <strong>Green &times;2</strong>). Nothing writes to EEPROM unless you press <kbd>Fn + S</kbd>!</td></tr>
+        <tr><td></td><td><kbd>Fn + R</kbd></td><td><strong>Reload Saved EEPROM:</strong> Discards unsaved RAM experiments and reloads your last saved EEPROM profile (blinks <strong>Cyan &times;2</strong>).</td></tr>
+        <tr><td><strong>Type-Out Text Reports</strong></td><td><kbd>Fn + P</kbd> or <kbd>Fn + PrtSc</kbd></td><td><strong>Type Live Configuration:</strong> Types all current settings &amp; EEPROM save state directly as plain text into any open editor/terminal (<kbd>Esc</kbd> cancels).</td></tr>
+        <tr><td></td><td><kbd>Fn + H</kbd> or <kbd>Fn + G</kbd></td><td><strong>Type Quick Guide:</strong> Types this full shortcut cheat-sheet &amp; GitHub repo URL directly as plain text into any open editor (<kbd>Esc</kbd> cancels).</td></tr>
+        <tr><td><strong>Mouse Keep-Awake</strong></td><td><kbd>Fn + M</kbd></td><td>Toggle <strong>Auto Mouse Move</strong> ON / OFF (runs square demo on enable; flashes Red on disable).</td></tr>
+        <tr><td></td><td><kbd>Fn + B</kbd></td><td>Toggle <strong>Startup Mouse Demo on Boot</strong> ON (Green flash) / OFF (Red flash).</td></tr>
+        <tr><td></td><td><kbd>Fn + D</kbd></td><td>Run <strong>Visible Square Mouse Demo</strong> now (side length = <code>max(40, range)</code> up to <code>1000&times;1000 px</code>).</td></tr>
+        <tr><td></td><td><kbd>Fn + &uarr;</kbd> / <kbd>Fn + &darr;</kbd></td><td>Increase / Decrease <strong>Mouse Move Range</strong> across <code>2, 10, 25, 60, 120, 250, 500 px</code> with instant preview move!</td></tr>
+        <tr><td></td><td><kbd>Fn + [</kbd> / <kbd>Fn + ]</kbd></td><td>Decrease / Increase <strong>Mouse Interval</strong> across <code>5, 10, 30, 60, 120, 300 s</code>.</td></tr>
+        <tr><td></td><td><kbd>Fn + ,</kbd> / <kbd>Fn + .</kbd></td><td>Move <strong>Mouse Indicator LED Zone</strong> (<code>Z00..Z23</code>) left / right with live spotlight preview.</td></tr>
+        <tr><td></td><td><kbd>Fn + /</kbd></td><td>Cycle <strong>Mouse Indicator LED Color</strong> through 7 vivid preset colors.</td></tr>
+        <tr><td><strong>NumLock Keep-Awake</strong></td><td><kbd>Fn + N</kbd></td><td>Toggle <strong>Auto Num Lock Double-Tap + 3&times; LED Flash</strong> ON / OFF.</td></tr>
+        <tr><td></td><td><kbd>Fn + T</kbd></td><td>Test single <strong>Auto Num Lock Double-Tap + 3&times; LED Flash</strong> immediately.</td></tr>
+        <tr><td></td><td><kbd>Fn + ;</kbd> / <kbd>Fn + '</kbd></td><td>Decrease / Increase <strong>Num Lock Interval</strong> across <code>5, 10, 30, 60, 120, 300 s</code>.</td></tr>
+        <tr><td></td><td><kbd>Fn + K</kbd> / <kbd>Fn + L</kbd></td><td>Move <strong>Num Lock Flash LED Zone</strong> (<code>Z00..Z23</code>) prev / next with live spotlight preview.</td></tr>
+        <tr><td></td><td><kbd>Fn + O</kbd></td><td>Cycle <strong>Num Lock Flash LED Color</strong> through 7 vivid preset colors.</td></tr>
+        <tr><td><strong>24-Zone RGB Lighting</strong></td><td><kbd>Fn + Scroll Lock</kbd></td><td>Cycle RGB Mode (<code>Wave &rarr; Static &rarr; Breathe &rarr; Spectrum &rarr; Custom</code>).</td></tr>
+        <tr><td></td><td><kbd>Fn + 1..5</kbd> / <kbd>Fn + 0</kbd></td><td>Direct Mode: <code>1=Wave</code>, <code>2=Static</code>, <code>3=Breathe</code>, <code>4=Spectrum</code>, <code>5=Custom 24-Zone</code>, <code>0=Off</code>.</td></tr>
+        <tr><td></td><td><kbd>Fn + Insert</kbd></td><td>Cycle Static / Breathe preset color.</td></tr>
+        <tr><td></td><td><kbd>Fn + PgUp</kbd> / <kbd>Fn + PgDn</kbd></td><td>RGB Brightness Up / Down (<code>0..4</code>).</td></tr>
+        <tr><td></td><td><kbd>Fn + &larr;</kbd> / <kbd>Fn + &rarr;</kbd></td><td>RGB Animation Speed Down / Up (<code>0..4</code>).</td></tr>
+        <tr><td></td><td><kbd>Fn + Pause</kbd></td><td>Toggle RGB Backlight Mute.</td></tr>
+        <tr><td></td><td><kbd>Fn + Z</kbd> / <kbd>Fn + X</kbd> / <kbd>Fn + C</kbd></td><td>Onboard Custom 24-Zone Painter: Prev Zone (<kbd>Z</kbd>), Next Zone (<kbd>X</kbd>), Cycle Zone Color (<kbd>C</kbd>).</td></tr>
+        <tr><td><strong>Locks, Reset &amp; ISP</strong></td><td><kbd>Fn + Left Win</kbd></td><td>Toggle <strong>Win-Lock</strong> (saved to EEPROM when you press <kbd>Fn + S</kbd>).</td></tr>
+        <tr><td></td><td><kbd>Fn + W</kbd></td><td>Toggle <strong>WASD &harr; Arrow Keys Swap</strong> (saved when you press <kbd>Fn + S</kbd>).</td></tr>
+        <tr><td></td><td><kbd>Fn + Esc</kbd></td><td>Load Factory Defaults into RAM (blinks Amber &times;2; press <kbd>Fn + S</kbd> if you want to overwrite EEPROM).</td></tr>
+        <tr><td></td><td><kbd>Fn + Backspace + Esc</kbd></td><td>Enter USB HID ISP Bootloader (<code>0603:1020</code>) for flashing with <code>sinowisp</code> (or hold <kbd>Esc</kbd> while plugging in USB).</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+const RGB_NAMES = ["off", "wave", "static", "breathe", "spectrum", "custom"];
+const KEY_OPTIONS = [
+  ["ESC",0,0x29],["CAPSLOCK",0,0x39],["LCTRL",0x01,0],["LSHIFT",0x02,0],["LALT",0x04,0],["LWIN",0x08,0],
+  ["RCTRL",0x10,0],["RSHIFT",0x20,0],["RALT",0x40,0],["APP",0,0x65],["BACKSPACE",0,0x2A],["ENTER",0,0x28],
+  ["SPACE",0,0x2C],["TAB",0,0x2B],["GRAVE",0,0x35],["BACKSLASH",0,0x31],["DELETE",0,0x4C],["INSERT",0,0x49],
+  ["HOME",0,0x4A],["END",0,0x4D],["PAGEUP",0,0x4B],["PAGEDOWN",0,0x4E],["NUMLOCK",0,0x53],
+  ["A",0,0x04],["B",0,0x05],["C",0,0x06],["D",0,0x07],["E",0,0x08],["F",0,0x09],["G",0,0x0A],["H",0,0x0B],
+  ["I",0,0x0C],["J",0,0x0D],["K",0,0x0E],["L",0,0x0F],["M",0,0x10],["N",0,0x11],["O",0,0x12],["P",0,0x13],
+  ["Q",0,0x14],["R",0,0x15],["S",0,0x16],["T",0,0x17],["U",0,0x18],["V",0,0x19],["W",0,0x1A],["X",0,0x1B],
+  ["Y",0,0x1C],["Z",0,0x1D],["1",0,0x1E],["2",0,0x1F],["3",0,0x20],["4",0,0x21],["5",0,0x22],["6",0,0x23],
+  ["7",0,0x24],["8",0,0x25],["9",0,0x26],["0",0,0x27],["MINUS",0,0x2D],["EQUAL",0,0x2E],["LBRACKET",0,0x2F],
+  ["RBRACKET",0,0x30],["SEMICOLON",0,0x33],["QUOTE",0,0x34],["COMMA",0,0x36],["DOT",0,0x37],["SLASH",0,0x38],
+  ["F1",0,0x3A],["F2",0,0x3B],["F3",0,0x3C],["F4",0,0x3D],["F5",0,0x3E],["F6",0,0x3F],
+  ["F7",0,0x40],["F8",0,0x41],["F9",0,0x42],["F10",0,0x43],["F11",0,0x44],["F12",0,0x45],
+  ["PRINTSCREEN",0,0x46],["SCROLLLOCK",0,0x47],["PAUSE",0,0x48],["RIGHT",0,0x4F],["LEFT",0,0x50],["DOWN",0,0x51],["UP",0,0x52],
+  ["KP_SLASH",0,0x54],["KP_ASTERISK",0,0x55],["KP_MINUS",0,0x56],["KP_PLUS",0,0x57],["KP_ENTER",0,0x58],
+  ["KP_1",0,0x59],["KP_2",0,0x5A],["KP_3",0,0x5B],["KP_4",0,0x5C],["KP_5",0,0x5D],["KP_6",0,0x5E],
+  ["KP_7",0,0x5F],["KP_8",0,0x60],["KP_9",0,0x61],["KP_0",0,0x62],["KP_DOT",0,0x63],["NONE",0,0]
+];
+
+const COL_PINS = ["P1.4","P1.5","P2.0","P2.1","P2.2","P2.3","P2.4","P2.5","P3.0","P3.1","P3.2","P3.3","P3.4","P3.5","P1.3","P1.2","P1.1","P1.0","P6.0","P6.1","P6.2"];
+const ROW_PINS = ["P7.0","P7.1","P7.2","P7.3","P5.3","P5.4"];
+
+/* Exact 104-key visual layout mapped to Chimera KM7 matrix slots & Fn actions */
+const KB_ROWS = [
+  [
+    {l:"Esc",s:8,w:1,c:"sys",fn:"Reset",d:"Fn + Esc: Reset live settings & keymap to factory defaults (Amber x2; press Fn+S to save). Hold Esc on USB plug-in for ISP recovery."},
+    {gap:24},
+    {l:"F1",s:13,w:1,c:"rgb",fn:"Media",d:"Fn + F1: Launch Media Player"},
+    {l:"F2",s:21,w:1,c:"rgb",fn:"Vol-",d:"Fn + F2: Volume Down"},
+    {l:"F3",s:97,w:1,c:"rgb",fn:"Vol+",d:"Fn + F3: Volume Up"},
+    {l:"F4",s:37,w:1,c:"rgb",fn:"Mute",d:"Fn + F4: Audio Mute"},
+    {gap:14},
+    {l:"F5",s:14,w:1,c:"rgb",fn:"Stop",d:"Fn + F5: Media Stop"},
+    {l:"F6",s:20,w:1,c:"rgb",fn:"Prev",d:"Fn + F6: Previous Track"},
+    {l:"F7",s:44,w:1,c:"rgb",fn:"Play",d:"Fn + F7: Play / Pause"},
+    {l:"F8",s:50,w:1,c:"rgb",fn:"Next",d:"Fn + F8: Next Track"},
+    {gap:14},
+    {l:"F9",s:56,w:1,c:"rgb",fn:"Mail",d:"Fn + F9: Open Mail"},
+    {l:"F10",s:74,w:1,c:"rgb",fn:"Home",d:"Fn + F10: Browser Home"},
+    {l:"F11",s:62,w:1,c:"rgb",fn:"MyPC",d:"Fn + F11: File Explorer / My Computer"},
+    {l:"F12",s:68,w:1,c:"rgb",fn:"Calc",d:"Fn + F12: Calculator"},
+    {gap:14},
+    {l:"PrtSc",s:63,w:1,c:"typer",fn:"TypeCfg",d:"Fn + PrintScreen (or Fn + P): Types out full live configuration into the active text window!",act:4},
+    {l:"ScrLk",s:69,w:1,c:"rgb",fn:"RGBMode",d:"Fn + Scroll Lock: Cycle RGB Lighting Mode (Wave -> Static -> Breathe -> Spectrum -> Custom)."},
+    {l:"Pause",s:70,w:1,c:"rgb",fn:"RGBMute",d:"Fn + Pause: Mute / Unmute all 24 RGB LEDs."}
+  ],
+  [
+    {l:"` ~",s:43,w:1},{l:"1",s:1,w:1,c:"rgb",fn:"Wave",d:"Fn + 1: Switch RGB to Rainbow Wave mode."},
+    {l:"2",s:103,w:1,c:"rgb",fn:"Static",d:"Fn + 2: Switch RGB to Static single-color mode."},
+    {l:"3",s:7,w:1,c:"rgb",fn:"Breathe",d:"Fn + 3: Switch RGB to Breathing mode."},
+    {l:"4",s:51,w:1,c:"rgb",fn:"Spectrm",d:"Fn + 4: Switch RGB to Spectrum Cycle mode."},
+    {l:"5",s:85,w:1,c:"rgb",fn:"Custom",d:"Fn + 5: Switch RGB to 24-Zone Custom Palette mode."},
+    {l:"6",s:91,w:1},{l:"7",s:47,w:1},{l:"8",s:53,w:1},{l:"9",s:59,w:1},
+    {l:"0",s:77,w:1,c:"rgb",fn:"RGB Off",d:"Fn + 0: Turn RGB lighting Off."},
+    {l:"-",s:49,w:1},{l:"=",s:55,w:1},
+    {l:"Backspace",s:61,w:2,c:"sys",fn:"+Esc ISP",d:"Fn + Backspace + Esc: Jump cleanly into USB HID ISP Bootloader (0603:1020) for firmware flashing."},
+    {gap:14},
+    {l:"Ins",s:122,w:1,c:"rgb",fn:"Color+",d:"Fn + Insert: Cycle Static / Breathe preset color."},
+    {l:"Home",s:64,w:1},{l:"PgUp",s:71,w:1,c:"rgb",fn:"Bri+",d:"Fn + Page Up: Increase RGB Brightness (0..4)."},
+    {gap:14},
+    {l:"NumLk",s:80,w:1},{l:"KP /",s:86,w:1},{l:"KP *",s:92,w:1},{l:"KP -",s:98,w:1}
+  ],
+  [
+    {l:"Tab",s:42,w:1.5},{l:"Q",s:72,w:1},
+    {l:"W",s:60,w:1,c:"sys",fn:"WASD",d:"Fn + W: Toggle WASD <-> Arrow Keys swap (press Fn+S to save to EEPROM)."},
+    {l:"E",s:66,w:1},
+    {l:"R",s:90,w:1,c:"eeprom",fn:"RELOAD",d:"Fn + R: Reload last saved settings & keymap from EEPROM (discards unsaved RAM tweaks; flashes Cyan x2)."},
+    {l:"T",s:96,w:1,c:"numlock",fn:"TestNum",d:"Fn + T: Test single Auto Num Lock double-tap + 3x LED flash immediately.",act:3},
+    {l:"Y",s:45,w:1},{l:"U",s:19,w:1},{l:"I",s:31,w:1},
+    {l:"O",s:38,w:1,c:"numlock",fn:"NumCol",d:"Fn + O: Cycle Auto Num Lock indicator LED color through 7 vivid presets."},
+    {l:"P",s:26,w:1,c:"typer",fn:"CONFIG",d:"Fn + P: Type out complete Live Configuration as plain ASCII text into any open editor/terminal (Esc cancels)!",act:4},
+    {l:"[",s:52,w:1,c:"mouse",fn:"M-Sec-",d:"Fn + [: Decrease Auto Mouse Move interval (300 -> 120 -> 60 -> 30 -> 10 -> 5 s)."},
+    {l:"]",s:58,w:1,c:"mouse",fn:"M-Sec+",d:"Fn + ]: Increase Auto Mouse Move interval (5 -> 10 -> 30 -> 60 -> 120 -> 300 s)."},
+    {l:"\\",s:76,w:1.5},
+    {gap:14},
+    {l:"Del",s:65,w:1},{l:"End",s:46,w:1},{l:"PgDn",s:79,w:1,c:"rgb",fn:"Bri-",d:"Fn + Page Down: Decrease RGB Brightness (0..4)."},
+    {gap:14},
+    {l:"KP 7",s:81,w:1},{l:"KP 8",s:87,w:1},{l:"KP 9",s:93,w:1},{l:"KP +",s:99,w:1}
+  ],
+  [
+    {l:"CapsLk",s:114,w:1.8},{l:"A",s:36,w:1},
+    {l:"S",s:48,w:1,c:"eeprom",fn:"SAVE!",d:"Fn + S (Explicit Save Key): Saves ALL current live settings, 24 custom zones, and keymap to SH68F903A EEPROM (flashes Green x2)!"},
+    {l:"D",s:54,w:1,c:"mouse",fn:"M-Demo",d:"Fn + D: Run Visible Square Mouse Move Demo + 4-color LED transition right now!",act:1},
+    {l:"F",s:12,w:1},
+    {l:"G",s:109,w:1,c:"typer",fn:"GUIDE",d:"Fn + G (or Fn + H): Type out complete Quick Guide cheat-sheet as plain text (Esc cancels)!",act:5},
+    {l:"H",s:11,w:1,c:"typer",fn:"GUIDE",d:"Fn + H (or Fn + G): Type out complete Quick Guide cheat-sheet as plain text (Esc cancels)!",act:5},
+    {l:"J",s:73,w:1},
+    {l:"K",s:25,w:1,c:"numlock",fn:"N-Zon-",d:"Fn + K: Move Auto Num Lock flash LED zone backward (Z23..Z00) with live spotlight preview."},
+    {l:"L",s:67,w:1,c:"numlock",fn:"N-Zon+",d:"Fn + L: Move Auto Num Lock flash LED zone forward (Z00..Z23) with live spotlight preview."},
+    {l:";",s:121,w:1,c:"numlock",fn:"N-Sec-",d:"Fn + ;: Decrease Auto Num Lock interval (300 -> 120 -> 60 -> 30 -> 10 -> 5 s)."},
+    {l:"'",s:125,w:1,c:"numlock",fn:"N-Sec+",d:"Fn + ': Increase Auto Num Lock interval (5 -> 10 -> 30 -> 60 -> 120 -> 300 s)."},
+    {l:"Enter",s:23,w:2.2},
+    {gap:14},{gap:130},{gap:14},
+    {l:"KP 4",s:82,w:1},{l:"KP 5",s:88,w:1},{l:"KP 6",s:94,w:1},{l:"KP Ent",s:101,w:1}
+  ],
+  [
+    {l:"LShift",s:18,w:2.3},
+    {l:"Z",s:0,w:1,c:"rgb",fn:"Zon-",d:"Fn + Z: Select previous Custom RGB Zone (Z23..Z00) with spotlight preview."},
+    {l:"X",s:102,w:1,c:"rgb",fn:"Zon+",d:"Fn + X: Select next Custom RGB Zone (Z00..Z23) with spotlight preview."},
+    {l:"C",s:6,w:1,c:"rgb",fn:"ZonCol",d:"Fn + C: Paint selected Custom RGB Zone with next preset color."},
+    {l:"V",s:84,w:1},
+    {l:"B",s:78,w:1,c:"mouse",fn:"BootDm",d:"Fn + B: Toggle automatic Startup Mouse Demo on USB boot (Green = ON, Red = OFF)."},
+    {l:"N",s:120,w:1,c:"numlock",fn:"NumKA",d:"Fn + N: Toggle Auto Num Lock Double-Tap + 3x LED Flash Keep-Awake ON / OFF."},
+    {l:"M",s:119,w:1,c:"mouse",fn:"MouseKA",d:"Fn + M: Toggle Auto Mouse Move Keep-Awake ON / OFF (runs square demo on enable)."},
+    {l:",",s:115,w:1,c:"mouse",fn:"M-Zon-",d:"Fn + ,: Move Mouse Move indicator LED zone backward (Z23..Z00)."},
+    {l:".",s:116,w:1,c:"mouse",fn:"M-Zon+",d:"Fn + .: Move Mouse Move indicator LED zone forward (Z00..Z23)."},
+    {l:"/",s:117,w:1,c:"mouse",fn:"M-Col",d:"Fn + /: Cycle Mouse Move indicator LED color through 7 vivid presets."},
+    {l:"RShift",s:3,w:2.7},
+    {gap:14},{gap:42},
+    {l:"Up",s:110,w:1,c:"mouse",fn:"Range+",d:"Fn + Up Arrow: Increase Mouse Move Range (2 -> 10 -> 25 -> 60 -> 120 -> 250 -> 500 px) with instant preview move!"},
+    {gap:42},{gap:14},
+    {l:"KP 1",s:83,w:1},{l:"KP 2",s:89,w:1},{l:"KP 3",s:95,w:1},{l:"KP .",s:107,w:1}
+  ],
+  [
+    {l:"LCtrl",s:24,w:1.3},
+    {l:"LWin",s:33,w:1.2,c:"sys",fn:"WinLk",d:"Fn + Left Win: Toggle Windows/Super key lock."},
+    {l:"LAlt",s:16,w:1.2},
+    {l:"Space",s:30,w:6.2},
+    {l:"RAlt",s:4,w:1.2},
+    {l:"Fn",s:105,w:1.2,fnKey:true,fn:"LAYER",d:"Hardware Fn Layer modifier (Matrix Slot 105: P1.0 x P7.3). Hold Fn + any highlighted key above!"},
+    {l:"Menu",s:108,w:1.2},
+    {l:"RCtrl",s:15,w:1.3},
+    {gap:14},
+    {l:"Left",s:111,w:1,c:"rgb",fn:"Spd-",d:"Fn + Left Arrow: Slow down RGB animation speed (0..4)."},
+    {l:"Down",s:112,w:1,c:"mouse",fn:"Range-",d:"Fn + Down Arrow: Decrease Mouse Move Range (500 -> 250 -> 120 -> 60 -> 25 -> 10 -> 2 px) with instant preview move!"},
+    {l:"Right",s:118,w:1,c:"rgb",fn:"Spd+",d:"Fn + Right Arrow: Speed up RGB animation speed (0..4)."},
+    {gap:14},
+    {l:"KP 0",s:106,w:2.1},{l:"KP ,",s:100,w:1},{l:"RO",s:32,w:1}
+  ]
+];
+
+let hidDev = null;
+let hidBusy = false;
+let localBridge = { ok: false, has_sinowisp: false, default_fw: "releases/chimera_km7_gpl_isp.bin" };
+let selectedZone = 0;
+let activeFilter = "all";
+let activeCmdTab = "fn";
+let zoneColors = Array.from({length: 24}, (_, i) => hslToHex((i * 15) % 360, 100, 50));
+
+function hslToHex(h, s, l) {
+  s /= 100; l /= 100;
+  const k = n => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return "#" + [f(0), f(8), f(4)].map(x => Math.round(x * 255).toString(16).padStart(2, "0")).join("");
+}
+
+function hexToRgb(hex) {
+  const clean = hex.replace("#", "");
+  return [
+    parseInt(clean.slice(0, 2), 16) || 0,
+    parseInt(clean.slice(2, 4), 16) || 0,
+    parseInt(clean.slice(4, 6), 16) || 0
+  ];
+}
+
+function rgbToHex(r, g, b) {
+  return "#" + [r, g, b].map(v => (v & 255).toString(16).padStart(2, "0")).join("");
+}
+
+function renderZones() {
+  const strip = document.getElementById("zoneStrip");
+  const mz = parseInt(document.getElementById("mZone").value) || 0;
+  const nz = parseInt(document.getElementById("nZone").value) || 0;
+  strip.innerHTML = "";
+  for (let i = 0; i < 24; i++) {
+    const d = document.createElement("div");
+    d.className = "zone-tile" + (i === selectedZone ? " selected" : "");
+    d.style.background = zoneColors[i];
+    let badge = "";
+    if (i === mz && i === nz) badge = '<span class="zone-badge">M+N</span>';
+    else if (i === mz) badge = '<span class="zone-badge">M</span>';
+    else if (i === nz) badge = '<span class="zone-badge">N</span>';
+    d.innerHTML = `<span>Z${String(i).padStart(2,"0")}</span>${badge}`;
+    d.onclick = () => {
+      selectedZone = i;
+      document.getElementById("selZoneLbl").textContent = "Z" + String(i).padStart(2, "0");
+      document.getElementById("zoneColorPicker").value = zoneColors[i];
+      renderZones();
+    };
+    strip.appendChild(d);
+  }
+}
+
+function renderKeyboard() {
+  const board = document.getElementById("kbBoard");
+  board.innerHTML = "";
+  KB_ROWS.forEach(row => {
+    const rdiv = document.createElement("div");
+    rdiv.className = "kb-row";
+    row.forEach(item => {
+      if (item.gap) {
+        const g = document.createElement("div");
+        g.className = "kb-gap";
+        g.style.width = item.gap + "px";
+        rdiv.appendChild(g);
+        return;
+      }
+      const k = document.createElement("div");
+      const classes = ["key"];
+      if (item.fnKey) classes.push("fn-key");
+      if (item.c) classes.push("cat-" + item.c);
+      if (activeFilter !== "all" && !item.fnKey && item.c !== activeFilter) {
+        classes.push("dimmed");
+      }
+      k.className = classes.join(" ");
+      k.style.flex = item.w || 1;
+      k.innerHTML = `<span class="k-top">${item.l}</span><span class="k-fn">${item.fn || ""}</span>`;
+      k.onclick = () => {
+        document.querySelectorAll(".key.selected").forEach(el => el.classList.remove("selected"));
+        k.classList.add("selected");
+        document.getElementById("kdTitle").textContent = item.fn
+          ? (item.fnKey ? "Fn Layer Key" : `Fn + ${item.l} — ${item.fn}`)
+          : `${item.l} Key`;
+        document.getElementById("kdDesc").textContent = item.d || `Standard HID key (click Remap in Card 3 below to rebind Slot ${item.s}).`;
+        document.getElementById("kdSlot").textContent = `Matrix Slot: ${item.s}`;
+        if (item.s !== 105) {
+          document.getElementById("kmSlot").value = item.s;
+          syncCommands();
+        }
+      };
+      rdiv.appendChild(k);
+    });
+    board.appendChild(rdiv);
+  });
+}
+
+function setFilter(cat, btn) {
+  activeFilter = cat;
+  document.querySelectorAll(".kb-filter").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  renderKeyboard();
+}
+
+function setMouseStep(px) {
+  document.getElementById("mStep").value = px;
+  document.getElementById("mStepRange").value = px;
+  syncCommands();
+}
+
+function setCmdTab(tab, btn) {
+  activeCmdTab = tab;
+  document.querySelectorAll(".cmd-tab").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  syncCommands();
+}
+
+function syncCommands() {
+  const mEn   = document.getElementById("mEn").checked ? "on" : "off";
+  const mBoot = document.getElementById("mBoot").checked ? "on" : "off";
+  const mStep = parseInt(document.getElementById("mStep").value) || 2;
+  const mInt  = parseInt(document.getElementById("mInt").value) || 30;
+  const mZone = parseInt(document.getElementById("mZone").value) || 0;
+  const mCol  = document.getElementById("mColor").value.replace("#", "").toUpperCase();
+
+  const nEn   = document.getElementById("nEn").checked ? "on" : "off";
+  const nInt  = parseInt(document.getElementById("nInt").value) || 30;
+  const nZone = parseInt(document.getElementById("nZone").value) || 0;
+  const nCol  = document.getElementById("nColor").value.replace("#", "").toUpperCase();
+
+  const modeIdx = parseInt(document.getElementById("rgbMode").value) || 0;
+  const modeStr = RGB_NAMES[modeIdx];
+  const br  = document.getElementById("rgbBr").value;
+  const spd = document.getElementById("rgbSpd").value;
+  const col1 = document.getElementById("rgbCol1").value.replace("#", "").toUpperCase();
+
+  const slot = document.getElementById("kmSlot").value;
+  const target = document.getElementById("kmTarget").value;
+
+  let out = "";
+  if (activeCmdTab === "fn") {
+    const modeKey = modeIdx === 0 ? "Fn + 0" : `Fn + ${modeIdx}`;
+    out = [
+      `1. RGB Lighting   : Press ${modeKey} (${modeStr}), adjust Brightness with Fn+PgUp/PgDn (${br}/4) & Speed with Fn+Left/Right (${spd}/4).`,
+      `2. Mouse KeepAwake: Press Fn+M (${mEn.toUpperCase()}), Fn+B for Boot Demo (${mBoot.toUpperCase()}), Fn+Up/Down for ~${mStep}px range, Fn+[ / ] for ~${mInt}s interval, Fn+, / . to Z${mZone}.`,
+      `3. Auto NumLock   : Press Fn+N (${nEn.toUpperCase()}), Fn+; / ' for ~${nInt}s interval, Fn+K / L to Z${nZone}, Fn+T to test 3x flash.`,
+      `4. Verify & SAVE  : Open any text editor and press Fn+P to type out your live config, then press Fn+S to SAVE to EEPROM (LEDs blink Green x2)!`
+    ].join("\n");
+  } else if (activeCmdTab === "linux") {
+    out = [
+      `cd /home/jackysiu/Work/chimera_km7/gpl`,
+      `./build/chimera-km7-ctl rgb mode ${modeStr} --brightness ${br} --speed ${spd} --color ${col1}`,
+      `./build/chimera-km7-ctl keepawake set --mouse ${mEn} --boot-demo ${mBoot} --mouse-interval ${mInt} --mouse-step ${mStep} --mouse-zone ${mZone} --mouse-color ${mCol} --numlock ${nEn} --numlock-interval ${nInt} --numlock-zone ${nZone} --numlock-color ${nCol}`,
+      `# Optional key remap (Slot ${slot} -> ${target}):`,
+      `# ./build/chimera-km7-ctl keymap set ${slot} ${target}`,
+      `# Explicitly persist everything to SH68F903A EEPROM (same as pressing Fn + S):`,
+      `./build/chimera-km7-ctl save`
+    ].join("\n");
+  } else {
+    out = [
+      `# Launch graphical UI (Windows or Linux):`,
+      `python3 gui/chimera_km7_ui.py          # Windows: py gui\\chimera_km7_ui.py`,
+      ``,
+      `# Or configure & explicitly save to EEPROM from Windows / Linux CLI:`,
+      `python3 gui/chimera_km7_ui.py --cli set --rgb-mode ${modeStr} --brightness ${br} --speed ${spd} --rgb-color ${col1} --mouse ${mEn} --boot-demo ${mBoot} --mouse-interval ${mInt} --mouse-step ${mStep} --mouse-zone ${mZone} --mouse-color ${mCol} --numlock ${nEn} --numlock-interval ${nInt} --numlock-zone ${nZone} --numlock-color ${nCol} --save`
+    ].join("\n");
+  }
+  document.getElementById("cmdBox").textContent = out;
+}
+
+function copyCmdBox() {
+  navigator.clipboard.writeText(document.getElementById("cmdBox").textContent);
+}
+
+/* ==================== WebHID Direct Hardware Control ==================== */
+async function sendFeat08(payload32) {
+  if (!hidDev) {
+    alert("Click 'Connect Keyboard (WebHID)' first (in Chrome/Edge over localhost or HTTPS), or copy the CLI/Fn commands below!");
+    return false;
+  }
+  await hidDev.sendFeatureReport(0x08, payload32);
+  return true;
+}
+
+async function recvFeat08() {
+  const dv = await hidDev.receiveFeatureReport(0x08);
+  const arr = new Uint8Array(33);
+  if (dv.byteLength >= 33 && dv.getUint8(0) === 0x08) {
+    for (let i = 0; i < 33; i++) arr[i] = dv.getUint8(i);
+  } else {
+    arr[0] = 0x08;
+    for (let i = 0; i < Math.min(32, dv.byteLength); i++) arr[i + 1] = dv.getUint8(i);
+  }
+  return arr;
+}
+
+async function connectWebHID() {
+  if (!("hid" in navigator)) {
+    alert("WebHID is not enabled in this browser context. Open via 'python3 gui/chimera_km7_ui.py --web' (http://127.0.0.1:8765/readme.html) or GitHub Pages HTTPS in Chrome / Edge / Chromium!");
+    return;
+  }
+  try {
+    const devs = await navigator.hid.requestDevice({ filters: [{ vendorId: 0x3402, productId: 0x0301 }] });
+    if (!devs || !devs.length) return;
+    let target = devs.find(d => d.collections.some(c => c.featureReports && c.featureReports.some(r => r.reportId === 0x08))) || devs[0];
+    if (!target.opened) await target.open();
+    hidDev = target;
+    document.getElementById("btnConnect").textContent = "Refresh Live State";
+    await refreshFromDevice();
+  } catch (err) {
+    document.getElementById("connText").textContent = "WebHID Error: " + err.message;
+  }
+}
+
+async function refreshFromDevice(lightOnly = false) {
+  if (!hidDev || hidBusy) return;
+  hidBusy = true;
+  try {
+    const info = await recvFeat08();
+    const ver = `${info[4]}.${info[5]}`;
+    const flags13 = info[13];
+    const saveGen = info[19];
+    const dirty = info[20];
+
+    document.getElementById("connText").textContent = `Connected via WebHID: ${hidDev.productName} (3402:0301)`;
+    document.getElementById("fwPill").textContent = `GPLv3 v${ver}`;
+    document.getElementById("fwPill").className = "pill saved";
+
+    const ep = document.getElementById("eepromPill");
+    if (dirty) {
+      ep.textContent = `EEPROM: UNSAVED (Fn+S or Save)`;
+      ep.className = "pill unsaved";
+    } else {
+      ep.textContent = saveGen ? `EEPROM: SAVED (#${saveGen})` : `EEPROM: FACTORY DEFAULT`;
+      ep.className = "pill saved";
+    }
+
+    document.getElementById("chkWinLock").checked = !!(flags13 & 0x01);
+    document.getElementById("chkWasd").checked    = !!(flags13 & 0x02);
+    document.getElementById("chkMute").checked    = !!(flags13 & 0x04);
+
+    if (!lightOnly) {
+      document.getElementById("rgbMode").value = info[6] < 6 ? info[6] : 1;
+      document.getElementById("rgbBr").value = info[7];
+      document.getElementById("rgbBrVal").textContent = info[7] + "/4";
+      document.getElementById("rgbSpd").value = info[8];
+      document.getElementById("rgbSpdVal").textContent = info[8] + "/4";
+      document.getElementById("rgbCol1").value = rgbToHex(info[10], info[11], info[12]);
+    }
+
+    /* Read Keep-Awake (0xC1) */
+    const q = new Uint8Array(32);
+    q[0] = 0xC1;
+    await hidDev.sendFeatureReport(0x08, q);
+    const ka = await recvFeat08();
+    if (ka[1] === 0xC1) {
+      const mEn = !!(ka[2] & 1);
+      const nEn = !!(ka[2] & 2);
+      const mcd = ka[16] | (ka[17] << 8);
+      const ncd = ka[18] | (ka[19] << 8);
+      const tp = document.getElementById("timerPill");
+      tp.textContent = `Mouse: ${mEn ? mcd + "s" : "off"} | NumLk: ${nEn ? ncd + "s" : "off"}`;
+      tp.className = (mEn || nEn) ? "pill saved" : "pill offline";
+
+      if (!lightOnly) {
+        document.getElementById("mEn").checked = mEn;
+        document.getElementById("nEn").checked = nEn;
+        document.getElementById("mBoot").checked = !!(ka[2] & 4);
+        document.getElementById("mInt").value = ka[3] | (ka[4] << 8);
+        const step = ka[5] | (ka[21] << 8);
+        document.getElementById("mStep").value = step;
+        document.getElementById("mStepRange").value = step;
+        document.getElementById("mZone").value = ka[6];
+        document.getElementById("mColor").value = rgbToHex(ka[7], ka[8], ka[9]);
+        document.getElementById("nInt").value = ka[10] | (ka[11] << 8);
+        document.getElementById("nZone").value = ka[12];
+        document.getElementById("nColor").value = rgbToHex(ka[13], ka[14], ka[15]);
+      }
+    }
+
+    /* Read 24 live RGB zones (0xA2) */
+    for (const start of [0, 9, 18]) {
+      const zq = new Uint8Array(32);
+      zq[0] = 0xA2; zq[1] = start;
+      await hidDev.sendFeatureReport(0x08, zq);
+      const zr = await recvFeat08();
+      if (zr[1] === 0xA2) {
+        for (let i = 0; i < zr[3]; i++) {
+          zoneColors[zr[2] + i] = rgbToHex(zr[4 + i*3], zr[5 + i*3], zr[6 + i*3]);
+        }
+      }
+    }
+    renderZones();
+    if (!lightOnly) syncCommands();
+  } catch (e) {
+    /* Device may have disconnected for ISP flashing */
+  } finally {
+    hidBusy = false;
+  }
+}
+
+async function applyRGB(save) {
+  const p = new Uint8Array(32);
+  const [r, g, b] = hexToRgb(document.getElementById("rgbCol1").value);
+  p[0] = 0xA0;
+  p[1] = parseInt(document.getElementById("rgbMode").value) || 0;
+  p[2] = parseInt(document.getElementById("rgbBr").value) || 0;
+  p[3] = parseInt(document.getElementById("rgbSpd").value) || 0;
+  p[4] = r; p[5] = g; p[6] = b;
+  p[8] = save ? 1 : 0;
+  if (await sendFeat08(p)) await refreshFromDevice();
+}
+
+async function applyKeepAwake(save) {
+  const p = new Uint8Array(32);
+  let flags = 0;
+  if (document.getElementById("mEn").checked) flags |= 1;
+  if (document.getElementById("nEn").checked) flags |= 2;
+  if (document.getElementById("mBoot").checked) flags |= 4;
+  const mint = Math.max(1, Math.min(3600, parseInt(document.getElementById("mInt").value) || 30));
+  const mstep = Math.max(1, Math.min(1000, parseInt(document.getElementById("mStep").value) || 2));
+  const nint = Math.max(1, Math.min(3600, parseInt(document.getElementById("nInt").value) || 30));
+  const [mr, mg, mb] = hexToRgb(document.getElementById("mColor").value);
+  const [nr, ng, nb] = hexToRgb(document.getElementById("nColor").value);
+
+  p[0] = 0xC0;
+  p[1] = flags;
+  p[2] = mint & 0xFF; p[3] = (mint >> 8) & 0xFF;
+  p[4] = mstep & 0xFF;
+  p[5] = Math.max(0, Math.min(23, parseInt(document.getElementById("mZone").value) || 0));
+  p[6] = mr; p[7] = mg; p[8] = mb;
+  p[9] = nint & 0xFF; p[10] = (nint >> 8) & 0xFF;
+  p[11] = Math.max(0, Math.min(23, parseInt(document.getElementById("nZone").value) || 0));
+  p[12] = nr; p[13] = ng; p[14] = nb;
+  p[15] = save ? 1 : 0;
+  p[20] = (mstep >> 8) & 0xFF;
+  if (await sendFeat08(p)) await refreshFromDevice();
+}
+
+async function paintSelectedZone(hex) {
+  zoneColors[selectedZone] = hex;
+  renderZones();
+  if (!hidDev) return;
+  const [r, g, b] = hexToRgb(hex);
+  const p = new Uint8Array(32);
+  p[0] = 0xA1; p[1] = selectedZone; p[2] = r; p[3] = g; p[4] = b; p[5] = 1;
+  await sendFeat08(p);
+  await refreshFromDevice();
+}
+
+async function paintAllZones() {
+  const hex = document.getElementById("zoneColorPicker").value;
+  for (let i = 0; i < 24; i++) zoneColors[i] = hex;
+  renderZones();
+  if (!hidDev) return;
+  const [r, g, b] = hexToRgb(hex);
+  const p = new Uint8Array(32);
+  p[0] = 0xA1; p[1] = 0xFF; p[2] = r; p[3] = g; p[4] = b; p[5] = 1;
+  await sendFeat08(p);
+  await refreshFromDevice();
+}
+
+async function applyGradientZones() {
+  const c1 = hexToRgb(document.getElementById("rgbCol1").value);
+  const c2 = hexToRgb(document.getElementById("rgbCol2").value);
+  for (let i = 0; i < 24; i++) {
+    const r = Math.round(c1[0] + (c2[0] - c1[0]) * i / 23);
+    const g = Math.round(c1[1] + (c2[1] - c1[1]) * i / 23);
+    const b = Math.round(c1[2] + (c2[2] - c1[2]) * i / 23);
+    zoneColors[i] = rgbToHex(r, g, b);
+  }
+  renderZones();
+  if (!hidDev) return;
+  const chunks = [[1,0,9],[2,9,9],[3,18,6]];
+  for (const [pkt, base, cnt] of chunks) {
+    const p = new Uint8Array(32);
+    p[0] = 0x08; p[1] = 0xF8; p[2] = pkt;
+    for (let i = 0; i < cnt; i++) {
+      const [r, g, b] = hexToRgb(zoneColors[base + i]);
+      p[5 + i*3] = r; p[6 + i*3] = g; p[7 + i*3] = b;
+    }
+    await hidDev.sendFeatureReport(0x08, p);
+  }
+  await refreshFromDevice();
+}
+
+async function applyLocks(save) {
+  const p = new Uint8Array(32);
+  p[0] = 0xA3;
+  p[1] = document.getElementById("chkWinLock").checked ? 1 : 0;
+  p[2] = document.getElementById("chkWasd").checked ? 1 : 0;
+  p[3] = document.getElementById("chkMute").checked ? 1 : 0;
+  p[4] = selectedZone;
+  p[5] = save ? 1 : 0;
+  if (await sendFeat08(p)) await refreshFromDevice();
+}
+
+async function resetDefaults(save) {
+  const p = new Uint8Array(32);
+  p[0] = 0xB2; p[1] = 2; p[2] = save ? 1 : 0;
+  if (await sendFeat08(p)) await refreshFromDevice();
+}
+
+function labelForKey(mod, code) {
+  const hit = KEY_OPTIONS.find(k => k[1] === mod && k[2] === code);
+  if (hit) return hit[0];
+  return `MOD:0x${mod.toString(16).padStart(2,"0")}/KC:0x${code.toString(16).padStart(2,"0")}`;
+}
+
+async function loadFullKeymap() {
+  if (!hidDev) {
+    alert("Connect the keyboard via WebHID first!");
+    return;
+  }
+  while (hidBusy) await new Promise(r => setTimeout(r, 30));
+  hidBusy = true;
+  const tbody = document.getElementById("kmTableBody");
+  tbody.innerHTML = "";
+  let activeCount = 0;
+  try {
+    for (let start = 0; start < 126; start += 7) {
+      const q = new Uint8Array(32);
+      q[0] = 0xB0; q[1] = start;
+      await hidDev.sendFeatureReport(0x08, q);
+      const rx = await recvFeat08();
+      if (rx[1] !== 0xB0) break;
+      for (let i = 0; i < rx[3]; i++) {
+        const slot = rx[2] + i;
+        const mod  = rx[4 + i*4 + 1];
+        const code = rx[4 + i*4 + 2];
+        if (slot !== 105 && !mod && !code) continue;
+        activeCount++;
+        const col = Math.floor(slot / 6), row = slot % 6;
+        const lbl = (slot === 105) ? "FN (Hardware Layer)" : labelForKey(mod, code);
+        const tr = document.createElement("tr");
+        tr.style.cursor = "pointer";
+        tr.innerHTML = `<td><code>${slot}</code></td><td>C${col}(${COL_PINS[col]}) &times; R${row}(${ROW_PINS[row]})</td><td><code>${mod.toString(16).padStart(2,"0")} ${code.toString(16).padStart(2,"0")}</code></td><td><strong>${lbl}</strong></td>`;
+        tr.onclick = () => {
+          if (slot !== 105) {
+            document.getElementById("kmSlot").value = slot;
+            if (KEY_OPTIONS.some(k => k[0] === lbl)) document.getElementById("kmTarget").value = lbl;
+            syncCommands();
+          }
+        };
+        tbody.appendChild(tr);
+      }
+    }
+    document.getElementById("kmCountLbl").textContent = `Loaded ${activeCount} active keys across 126 matrix slots`;
+  } finally {
+    hidBusy = false;
+  }
+}
+
+async function applyKeyRemap() {
+  const slot = Math.max(0, Math.min(125, parseInt(document.getElementById("kmSlot").value) || 0));
+  if (slot === 105) { alert("Slot 105 is the hardware Fn key and cannot be overwritten."); return; }
+  const tname = document.getElementById("kmTarget").value;
+  const found = KEY_OPTIONS.find(k => k[0] === tname);
+  if (!found) return;
+  const p = new Uint8Array(32);
+  p[0] = 0xB1; p[1] = slot; p[3] = found[1]; p[4] = found[2];
+  if (await sendFeat08(p)) {
+    await refreshFromDevice();
+    if (document.getElementById("kmCountLbl").textContent.startsWith("Loaded")) await loadFullKeymap();
+  }
+}
+
+/* ==================== Sino Wealth 0603:1020 WebHID ISP Flasher & Bridge ==================== */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const ISP_FW_SIZE = 0x7000;   // 28,672 bytes
+const ISP_PAGE_SZ = 0x0800;   // 2,048 bytes (14 pages)
+
+function logISP(msg) {
+  const el = document.getElementById("ispLog");
+  const ts = new Date().toLocaleTimeString();
+  el.textContent += `\n[${ts}] ${msg}`;
+  el.scrollTop = el.scrollHeight;
+}
+
+function setISPProg(pct) {
+  document.getElementById("ispProg").style.width = Math.max(0, Math.min(100, pct)) + "%";
+}
+
+function parseIntelHexTo28K(text) {
+  const img = new Uint8Array(ISP_FW_SIZE);
+  let upper = 0;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line.startsWith(":")) continue;
+    const bytes = [];
+    for (let i = 1; i < line.length; i += 2) bytes.push(parseInt(line.slice(i, i + 2), 16));
+    const cnt = bytes[0], addr = (bytes[1] << 8) | bytes[2], rtype = bytes[3];
+    if (rtype === 0x00) {
+      for (let i = 0; i < cnt; i++) {
+        const a = upper + addr + i;
+        if (a < ISP_FW_SIZE) img[a] = bytes[4 + i];
+      }
+    } else if (rtype === 0x01) break;
+    else if (rtype === 0x04) upper = ((bytes[4] << 8) | bytes[5]) << 16;
+  }
+  return img;
+}
+
+function normalizeFirmwareTo28K(uint8, filename = "") {
+  let fw = uint8;
+  if (filename.toLowerCase().endsWith(".hex") || filename.toLowerCase().endsWith(".ihx") ||
+      (fw.length > 10 && fw[0] === 0x3A)) {
+    fw = parseIntelHexTo28K(new TextDecoder().decode(fw));
+  } else if (fw.length === 0x8000) {
+    /* 32 KiB full/JTAG image -> extract 28 KiB app and convert relocated 0x6FFB LJMP to ISP form */
+    fw = new Uint8Array(fw.subarray(0, ISP_FW_SIZE));
+    if (fw[0] === 0x02 && fw[1] === 0x70 && fw[2] === 0x00 && fw[0x6FFB] === 0x02) {
+      fw[1] = fw[0x6FFC]; fw[2] = fw[0x6FFD];
+      fw[0x6FFB] = 0; fw[0x6FFC] = 0; fw[0x6FFD] = 0;
+    }
+  }
+  if (fw.length !== ISP_FW_SIZE) {
+    throw new Error(`Firmware image must be 28,672 bytes (0x7000); got ${fw.length} bytes.`);
+  }
+  if (fw[0] !== 0x02) {
+    throw new Error(`Invalid 8051 reset vector at 0x0000: expected LJMP (0x02), got 0x${fw[0].toString(16)}.`);
+  }
+  if (fw[0x6FFB] !== 0 || fw[0x6FFC] !== 0 || fw[0x6FFD] !== 0) {
+    throw new Error(`Bytes 0x6FFB..0x6FFD must be 0x00 in ISP image.`);
+  }
+  return fw;
+}
+
+async function enterBootloaderOnly() {
+  if (hidDev && hidDev.opened) {
+    logISP("Sending [0x05, 0x75] jump-to-ISP command to keyboard (3402:0301)...");
+    try {
+      await hidDev.sendFeatureReport(0x05, new Uint8Array([0x75, 0, 0, 0, 0]));
+    } catch (_) { /* expected USB disconnect on jump */ }
+    hidDev = null;
+    await sleep(2200);
+    logISP("Keyboard is now in Sino Wealth USB HID ISP Bootloader mode (0603:1020).");
+  } else {
+    logISP("Connect keyboard via WebHID first, or press Fn + Backspace + Esc on the keyboard.");
+  }
+}
+
+async function openWebHIDBootloaderHandles() {
+  if (!("hid" in navigator)) throw new Error("WebHID unavailable in this browser.");
+  if (hidDev && hidDev.opened) {
+    logISP("Switching keyboard (3402:0301) into ISP mode [0x05, 0x75]...");
+    try {
+      await hidDev.sendFeatureReport(0x05, new Uint8Array([0x75, 0, 0, 0, 0]));
+    } catch (_) {}
+    hidDev = null;
+    await sleep(2200);
+  }
+  logISP("Select 'Sino Wealth ISP (0603:1020)' in the browser prompt...");
+  await navigator.hid.requestDevice({
+    filters: [{ vendorId: 0x0603, productId: 0x1020 }, { vendorId: 0x0603, productId: 0x1021 }]
+  });
+  const all = (await navigator.hid.getDevices()).filter(
+    d => d.vendorId === 0x0603 && (d.productId === 0x1020 || d.productId === 0x1021)
+  );
+  if (!all.length) throw new Error("ISP Bootloader (0603:1020) not selected or not visible to OS HID driver.");
+  let cmdDev = null, xferDev = null;
+  for (const d of all) {
+    if (!d.opened) await d.open();
+    for (const c of d.collections) {
+      for (const fr of (c.featureReports || [])) {
+        if (fr.reportId === 0x05) cmdDev = d;
+        if (fr.reportId === 0x06) xferDev = d;
+      }
+    }
+  }
+  cmdDev = cmdDev || all[0];
+  xferDev = xferDev || cmdDev;
+  return { cmdDev, xferDev };
+}
+
+async function webhidRead28K(cmdDev, xferDev, onPage) {
+  await cmdDev.sendFeatureReport(0x05, new Uint8Array([0x52, 0, 0, 0, 0])); // CMD_INIT_READ @ 0x0000
+  const out = new Uint8Array(ISP_FW_SIZE);
+  for (let p = 0; p < 14; p++) {
+    const dv = await xferDev.receiveFeatureReport(0x06);
+    const hasId = (dv.byteLength >= ISP_PAGE_SZ + 2 && dv.getUint8(0) === 0x06);
+    const off = hasId ? 1 : 0;
+    if (dv.getUint8(off) !== 0x72) throw new Error(`ISP page ${p} read header mismatch (got 0x${dv.getUint8(off).toString(16)})`);
+    for (let i = 0; i < ISP_PAGE_SZ; i++) out[p * ISP_PAGE_SZ + i] = dv.getUint8(off + 1 + i);
+    if (onPage) onPage(p + 1, 14);
+  }
+  return out;
+}
+
+async function flashViaWebHIDOrBridge(fw28k) {
+  setISPProg(2);
+  /* Prefer local sinowisp bridge automatically on Linux when served via `make web` */
+  if (localBridge.ok && localBridge.has_sinowisp && localBridge.platform.startsWith("linux")) {
+    logISP("Flashing 28,672 bytes via local Linux sinowisp ISP bridge (full erase + write + readback verify)...");
+    setISPProg(35);
+    const resp = await fetch("/api/isp/flash", { method: "POST", body: fw28k });
+    const res = await resp.json();
+    if (!res.ok) throw new Error(res.error || "Bridge flash failed");
+    setISPProg(100);
+    logISP("SUCCESS! Firmware verified, enabled, and keyboard rebooted:\n" + res.log);
+    await sleep(2500);
+    if (hidDev) await refreshFromDevice();
+    return;
+  }
+
+  /* Pure Browser WebHID ISP Flasher (Windows / macOS / WebHID-exposed 0603:1020) */
+  const { cmdDev, xferDev } = await openWebHIDBootloaderHandles();
+  const work = new Uint8Array(fw28k);
+  work[ISP_FW_SIZE - 4] = work[1];
+  work[ISP_FW_SIZE - 3] = work[2];
+
+  logISP("Erasing application flash (0x0000..0x6FFF) [0x05, 0x45]...");
+  setISPProg(10);
+  await cmdDev.sendFeatureReport(0x05, new Uint8Array([0x45, 0, 0, 0, 0]));
+  await sleep(2200);
+
+  logISP("Writing 14 x 2,048-byte pages [0x05, 0x57 -> 0x06, 0x77]...");
+  await cmdDev.sendFeatureReport(0x05, new Uint8Array([0x57, 0, 0, 0, 0]));
+  for (let p = 0; p < 14; p++) {
+    const pkt = new Uint8Array(ISP_PAGE_SZ + 1);
+    pkt[0] = 0x77;
+    pkt.set(work.subarray(p * ISP_PAGE_SZ, (p + 1) * ISP_PAGE_SZ), 1);
+    await xferDev.sendFeatureReport(0x06, pkt);
+    setISPProg(12 + Math.round(((p + 1) / 14) * 44));
+  }
+
+  work[ISP_FW_SIZE - 4] = 0;
+  work[ISP_FW_SIZE - 3] = 0;
+  logISP("Reading back all 28,672 bytes for byte-for-byte verification...");
+  const readBack = await webhidRead28K(cmdDev, xferDev, (done, tot) => {
+    setISPProg(56 + Math.round((done / tot) * 36));
+  });
+
+  for (let i = 0; i < ISP_FW_SIZE; i++) {
+    if (work[i] !== readBack[i]) {
+      throw new Error(`CRITICAL VERIFY MISMATCH @ 0x${i.toString(16).padStart(4,"0")}: expected 0x${work[i].toString(16)}, got 0x${readBack[i].toString(16)}. Firmware NOT enabled (safe in ISP mode).`);
+    }
+  }
+
+  logISP("Verification 100% PASSED! Enabling relocated boot vector [0x05, 0x55] & rebooting [0x05, 0x5A]...");
+  await cmdDev.sendFeatureReport(0x05, new Uint8Array([0x55, 0, 0, 0, 0]));
+  try {
+    await cmdDev.sendFeatureReport(0x05, new Uint8Array([0x5A, 0, 0, 0, 0]));
+  } catch (_) { /* expected disconnect on reboot */ }
+  setISPProg(100);
+  logISP("SUCCESS! 28,672 bytes flashed, verified, and booted via pure browser WebHID!");
+}
+
+/* __BEGIN_EMBEDDED_FW__ */
+const EMBEDDED_FW_VER = "2.3";
+const EMBEDDED_FW_SHA256 = "5bcecb7062cba71a65b8ad5b05034026f7262abb68e73849a947e15639bbf43f";
+const EMBEDDED_FW_B64 = [
+  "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",
+  "5DQR/pABLuAvJFr1guQ0AfWD4IyCjoPwD4DckAEu4C3wgDt/AMPvnVAi7yQI/OQ0Ef6QASvg+qPg++8q9YLkO/WD5JOMgo6D8A+A",
+  "2ZABK+D+o+D/kAEr7S7w5D+j8OWbVPBN9ZtDlwSNBn8AkAEv4Puj4Pzrw5777J/8kAEv6/Dso/C9CABAFpABL+D18KPgRfBwBpAB",
+  "MeBwBMIAgALSAJABMqIA5DPwIq+D5YKQAYTw76PwkAGC4P6j4P9OcAMCDciQAYDg/KPg/cPunO+dUAiQAYDu8O+j8JABLeTwkAGE",
+  "4Pyj4P2QASvs8O2j8JABgOD8o+D9kAEv7PDto/DstQYI7bUHBH8BgAJ/AJABMe/wkAEy5PCQASYE8EOXAQIN2K+D5YKQAYjw76Pw",
+  "kAGG4P6j4P9OcAMCDciQAYjg/KPg/cPunO+dUAiQAYju8O+j8JABLXQB8JABLuTwkAGI4Pyj4P2QAS/s8O2j8Oy1BgjttQcEfwGA",
+  "An8AkAEx7/CQATLk8JABJgTwQ5cBAg3Y5YKQAYzwkAGK4P6j4P9OYAjDdCSe5J9QAwINv5ABjOCQATPwkAE07vCQATXk8JABJnQD",
+  "8EOXASJ/AO8kWvWC5DQB9YPk8A+/IQBA7pABWnQI8JABfuD/v7ACgAMCELCQAX/gkAGN8JABW3Sw8JABjeD+kAFc8H0AfADsLvu7",
+  "fgBAAwIQpcAG7Cwl4PokBCRa9RjkNAH1Get18ASkJGn7dAI18P6Lgo6D4IUYgoUZg/B0BSokWvUY5DQB9RmLgo6Do+CFGIKFGYPw",
+  "dAYqJFr1GOQ0AfUZi4KOg6Oj4IUYgoUZg/B0ByokWvnkNAH6i4KOg6Ojo+CJgoqD8A0MvAcA0AZQAwIQGZABXe3wkAF+5PAiv8EC",
+  "gAMCEX6QAVt0wfCQBHDgkAFc8JAEceCQAV3wkARx4KPgkAFe8JAEc+CQAV/wkAR14JABYPCQBHbgkAFh8JAEd+CQAWLwkAR44JAB",
+  "Y/CQBHngkAFk8JAEeeCj4JABZfCQBHvgkAFm8JAEfOCQAWfwkAR94JABaPCQBH7gkAFp8JAEf+CQAWrwkAR/4KPgkAFr8JAEgeCQ",
+  "AWzwkASB4KPgkAFt8JAEg+CQAW7wkARz4KPgkAFv8JAEt+CQAXDwkAS24JABcfCQAX7k8CK/ogKAAwISEpABf+CQAY7wkAFbdKLw",
+  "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",
+  "o/CQBJN0AvASKNgCPFO/AmyQBJbg/78MAEB0kASU4P6j4P+OBI8Fw3QynOSdUAR9MoACjgWQBJbk8I0Hw5//kASh5PCPgsAFEjDm",
+  "0AV/AJAElOD8o+D+7MOd/O6f/pAElOzw7qPwkASU4PXwo+BF8HAdkASTdAPwEijYgBKQBJbg/794AEAIkASS5PASKNiQBJfgYEmQ",
+  "BJjgJAHwo+A0APCQBJjg/qPg/5AHvnRk8OSj8I6Cj4MSUuLlgoWD8EXwcAMSKNiQBJjg/qPg/8PulFjvlAJACJAEl+TwEijYkASK",
+  "4GACdAH/kASS4GACdAJCB5AEl+BgAnQEkASDT/CQBIXgJAHwo+A0APCQBIXg/qPg/8PulOjvlANQASKQBIXk8KPwkARw4DDgSJAB",
+  "FeBgQpAEf+D+o+D/jgSPBcN0AZzknVAPHr7/AR+QBH/u8O+j8IAfkARx4P6j4P+QBH/u8O+j8JAEiuBwCZAEkuBwAxI0wJAEcOAw",
+  "4UKQARXgYDwSUAjlgnA1kASB4P6j4P+OBI8Fw3QBnOSdUA4evv8BH5AEge7w76PwIpAEeeD+o+D/kASB7vDvo/ACNOQikASX4HAD",
+  "9YIikASY4P6j4P/D7pQB75QAQAd0PJ7kn1AQw+6UjO+UAEALdMie5J9ABHWCASJ1ggAir/Cug+WCkASy8O6j8O+j8JAEl+BwA/WC",
+  "IpAEsuD9o+D+o+D/kASY4Puj4PyQB7Z0ZPDko/CLgoyDwAfABsAFElI6q4LQBdAG0AfrIOAEfAGAAnwAjYKOg4/w7BJSx3WCASKQ",
+  "BHXg/5AEe+D+kASK4HADAj71vxgAQAMCPvWQBIvg/XA27ySi++Q0AfyQBHbgi4KMg/DvJLr75DQB/JAEd+CLgoyD8O8k0vvkNAH8",
+  "kAR44IuCjIPwAj/KvQEp7ySi9YLkNAH1g+Tw7yS69YLkNAH1g3T/8O8k0vWC5DQB9YN03PACP8q9AinvJKL1guQ0AfWDdP/w7yS6",
+  "9YLkNAH1g3Tc8O8k0vWC5DQB9YPk8AI/yu8kovWC5DQB9YN0//DvJLr1guQ0AfWDdP/w7yTS9YLkNAH1g3T/8AI/ypAEkuBwAwI/",
+  "f78YAFB8kAST4P3gYAO9AzbvJKL85DQB/ZAEduCMgo2D8O8kuvzkNAH9kAR34IyCjYPw7yTS/OQ0Af2QBHjgjIKNg/ACP8rvJKL8",
+  "5DQB/ZAEduD7dP/Dm4yCjYPw7yS69YLkNAH1g3T/8O8k0vzkNAH9kAR44Pt0/8ObjIKNg/CAS5AEcOAw4ES/GABQP+8kovzkNAH9",
+  "kAR24AMDVD+Mgo2D8O8kuvzkNAH9kAR34AMDVD+Mgo2D8O8k0v/kNAH9kAR44AMDVD+Pgo2D8JAEl+BgfL4YAFB3kASY4P2j4P+Q",
+  "B7Z0ZPDko/CNgo+DwAYSUjqtgtAG7SDgBH8BgAJ/AO4kovzkNAH972AHkAR84PuAAnsAjIKNg+vw7iS6/OQ0Af3vYAeQBH3g+4AC",
+  "ewCMgo2D6/DuJNL85DQB/e9gB5AEfuD/gAJ/AIyCjYPv8CKQBHDgMOFEvhgAUD/uJKL95DQB/5AEfOADA1Q/jYKPg/DuJLr95DQB",
+  "/5AEfeADA1Q/jYKPg/DuJNL+5DQB/5AEfuADA1Q/joKPg/AikAS15PCQBIrgYAaQBLV0AfCQBJLgYAiQBLXgQ+AC8JAEl+BgCJAE",
+  "teBD4ATwkAS14PWCInWxACKv8K6D5YKQBNnw7qPw76PwkATcdDzwkATZ4P2j4P6j4P98AOwt+eQ++o8DiYKKg4vwElON+ZAE3OAp",
+  "+ex18BGkafAMvB8AQNuQBNzg9YIir4PlgpAE3fDvo/CQBN3g/qPg/5AE33Q88I6Cj4Pkk/29pQ2Ogo+Do+ST/b1aAoAEdYIAIn0A",
+  "7S71guQ/9YPkk/yQBN/gLPztdfARpGzwDb0fAEDidB8u9YLkP/WD5JP/kATf4LUHBH8BgAJ/AI+CIq+D5YKQBODw76PwkATg4P6j",
+  "4P99AO0u++Q//IuCjIPkk2AEdYIAIg29IABA6HWCASKQBOJ0//B/AI8F5CNU4M3EI81tzVTgzW0kZv6Ngo6DwAcSQR/lgtAHYAWQ",
+  "BOLv8A+/IABA05AE4uD1giLlgpAE4/B/AO8kufWC5DQE9YPk8A+/IABA7pAEuXSl8JAEuvTwkATj4JAEu/CQAZngkAS88JABmuCQ",
+  "BL3wkAGb4JAEvvCQAZzgkAS/8JABneCQBMDwkAGe4JAEwfCQAZ/gkATC8JABoOBgAnQBkATD8JABHeBUA5AExPCQBHDgkATF8JAE",
+  "ceCQBMbwkARx4KPgkATH8JAEc+CQBMjwkARz4KPgkATJ8JAEdeCQBMrwkAR24JAEy/CQBHfgkATM8JAEeOCQBM3wkAR54JAEzvCQ",
+  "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",
+  "ACb/ABkBKQJ1CJUFsQLABQEJBqEBhQYFBxngKecVACUBdQGVCIECBQcZACmfFQAlAXUBlaCBAsAGAP8JAaEBhQgVACb/AAkAdQiV",
+  "ILECwBIBEAEAAAAIAjQBAzACAQIDAQkCOwACAQCg+gkEAAABAwEBAAkhEQEAASJDAAcFgQMIAAEJBAEAAQMAAAAJIREBAAEiwwAH",
+  "BYIDQAABBAMJBBYDQwBoAGkAbQBlAHIAYQBHAFAATAAgA0MAaABpAG0AZQByAGEAIABLAE0ANwAgAEcAUABMACADRwBQAEwAdgAz",
+  "AC0AUwBIADYAOABGADkAMAAzAEEA/wAAAP8AAAD//8gAAP/c/wC0//DmAAAdAAAAHgAAAAAAACAAAABAAAAAAAAAAAAGAAAAIAAA",
+  "ACkAAAAAAAAAAAAAAAsAAAAJAAAAOgAAAD4AABAAAAAEAAAAAAAAAAIAAAAAGAAAAD8AAAA7AAAAAAAAACgAAAEAAAAADgAAABMA",
+  "AAAAAAAAkAAAAAAAAAAsAAAADAAAAIcAAAgAAAAAAAAAAAAAAAAEAAAAPQAAABIAAAAAAAAAZAAAAJEAAAArAAAANQAAAEAAAAAc",
+  "AAAATQAAACQAAAAWAAAALQAAAEEAAAAhAAAALwAAACUAAAAHAAAALgAAAEIAAAAAAAAAMAAAACYAAAAaAAAAKgAAAEQAAABGAAAA",
+  "SgAAAEwAAAAIAAAADwAAAEUAAABHAAAASAAAAEsAAAAUAAAADQAAAEMAAACJAAAAMQAAACcAAAAFAAAATgAAAFMAAABfAAAAXAAA",
+  "AFkAAAAZAAAAIgAAAFQAAABgAAAAXQAAAFoAAAAVAAAAIwAAAFUAAABhAAAAXgAAAFsAAAAXAAAAPAAAAFYAAABXAAAAhQAAAFgA",
+  "AAAbAAAAHwAAADIAAAAAAAAAYgAAAGMAAABlAAAACgAAAFIAAABQAAAAUQAAAAAAAAA5AAAANgAAADcAAAA4AAAATwAAABAAAAAR",
+  "AAAAMwAAAEkAAAAAAAAAAAAAADQAAAAAAKVaS00CAAoAGQA8AHgA+gD0AQUACgAeADwAeAAsAT09PSBDSElNRVJBIEtNNyBHUEx2",
+  "MyBRVUlDSyBHVUlERSAoRlcgdjIuMykgPT09CltSRVBPXSBodHRwczovL2dpdGh1Yi5jb20vc2l1amFja3kvY2hpbWVyYV9rbTdf",
+  "Z3BsX2Zpcm13YXJlCltTQVZFIC8gUkVMT0FEIEVFUFJPTV0gRm4rUzogU2F2ZSBTZXR0aW5ncyB0byBFRVBST00gKEdyZWVuIHgy",
+  "KSB8IEZuK1I6IFJlbG9hZCBTYXZlZCAoQ3lhbiB4MikKW1RZUEUtT1VUIFJFUE9SVFNdIEZuK1Agb3IgRm4rUHJ0U2M6IFR5cGUg",
+  "TGl2ZSBDb25maWcgfCBGbitIIG9yIEZuK0c6IFR5cGUgUXVpY2sgR3VpZGUgKEVzYyBjYW5jZWxzKQpbTU9VU0UgS0VFUC1BV0FL",
+  "RV0gRm4rTTogVG9nZ2xlIE1vdXNlIE1vdmUgfCBGbitCOiBUb2dnbGUgQm9vdCBEZW1vIHwgRm4rRDogUnVuIFNxdWFyZSBEZW1v",
+  "CltNT1VTRSBUVU5JTkddIEZuK1VwL0Rvd246IFJhbmdlICgyLi41MDBweCkgfCBGbitbL106IEludGVydmFsICg1Li4zMDBzKSB8",
+  "IEZuKywvLjogTEVEIFpvbmUgfCBGbisvOiBMRUQgQ29sb3IKW05VTUxPQ0sgS0VFUC1BV0FLRV0gRm4rTjogVG9nZ2xlIE51bUxv",
+  "Y2sgRmxhc2ggfCBGbitUOiBUZXN0IEZsYXNoIHwgRm4rOy8nOiBJbnRlcnZhbCB8IEZuK0svTDogWm9uZSB8IEZuK086IENvbG9y",
+  "CltSR0IgTU9ERVNdIEZuK1NjckxrOiBDeWNsZSBNb2RlIHwgRm4rMS4uNTogV2F2ZS9TdGF0aWMvQnJlYXRoZS9TcGVjdHJ1bS9D",
+  "dXN0b20gfCBGbiswOiBPZmYgfCBGbitJbnM6IENvbG9yCltSR0IgVFVOSU5HXSBGbitQZ1VwL1BnRG46IEJyaWdodG5lc3MgfCBG",
+  "bitMZWZ0L1JpZ2h0OiBTcGVlZCB8IEZuK1BhdXNlOiBNdXRlIHwgRm4rWi9YL0M6IEN1c3RvbSBab25lIFByZXYvTmV4dC9Db2xv",
+  "cgpbTE9DS1MgJiBSRVNFVF0gRm4rV2luOiBXaW5Mb2NrIHwgRm4rVzogV0FTRC1Td2FwIHwgRm4rRXNjOiBSZXNldCBEZWZhdWx0",
+  "cyAodGhlbiBGbitTIHRvIHNhdmUpCltCT09UTE9BREVSXSBGbitCYWNrc3BhY2UrRXNjIChvciBob2xkIEVzYyB3aGlsZSBwbHVn",
+  "Z2luZyBVU0IpOiBFbnRlciBJU1AgRmxhc2ggTW9kZQpbV0VCIC8gVUkgLyBDTEldIE9wZW4gcmVhZG1lLmh0bWwsIHJ1biBweXRo",
+  "b24zIGd1aS9jaGltZXJhX2ttN191aS5weSwgb3IgY2hpbWVyYS1rbTctY3RsCj09PSBFTkQgUVVJQ0sgR1VJREUgPT09CgBPTgBP",
+  "RkYAMDEyMzQ1Njc4OUFCQ0RFRgA9PT0gQ0hJTUVSQSBLTTcgR1BMdjMgTElWRSBDT05GSUcgKEZXIHYyLjMpID09PQoAW1JFUE9d",
+  "IGh0dHBzOi8vZ2l0aHViLmNvbS9zaXVqYWNreS9jaGltZXJhX2ttN19ncGxfZmlybXdhcmUKAFtFRVBST01dIFN0YXR1cz0AVU5T",
+  "QVZFRCAoUHJlc3MgRm4rUyB0byBzYXZlLCBGbitSIHRvIHJlbG9hZCkARkFDVE9SWV9ERUZBVUxUIChQcmVzcyBGbitTIHRvIHNh",
+  "dmUpAFNBVkVEACB8IFNhdmVDb3VudD0AIHwgSm91cm5hbFNsb3Q9AG5vbmUKAC8zMQoAW1JHQl0gTW9kZT0Ab2ZmAHdhdmUAc3Rh",
+  "dGljAGJyZWF0aGUAc3BlY3RydW0AY3VzdG9tACB8IEJyaWdodD0ALzQgfCBTcGVlZD0ALzQgfCBTdGF0aWNDb2xvcj0AIHwgTXV0",
+  "ZT0AIHwgRWRpdFpvbmU9WgBbTE9DS1NdIFdpbkxvY2s9ACB8IFdBU0QtU3dhcD0AW01PVVNFXSBLZWVwQXdha2U9ACB8IEJvb3RE",
+  "ZW1vPQAgfCBFdmVyeT0AcyB8IFJhbmdlPQBweCB8IExFRD1aACB8IE5leHRJbj0AcwoAW05VTUxPQ0tdIEtlZXBBd2FrZT0AcyB8",
+  "IExFRD1aAFtLRVlNQVBdIEN1c3RvbVNsb3RzPQAgKAA6MHgAIC4uLgA9PT0gRU5EIENPTkZJRyAoRm4rSDogUXVpY2sgR3VpZGUg",
+  "fCBGbitTOiBTYXZlIHRvIEVFUFJPTSkgPT09CgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHQAAAB4AAAAAAAAg",
+  "AAAAQAAAAAAAAAAABgAAACAAAAApAAAAAAAAAAAAAAALAAAACQAAADoAAAA+AAAQAAAABAAAAAAAAAACAAAAABgAAAA/AAAAOwAA",
+  "AAAAAAAoAAABAAAAAA4AAAATAAAAAAAAAJAAAAAAAAAALAAAAAwAAACHAAAIAAAAAAAAAAAAAAAABAAAAD0AAAASAAAAAAAAAGQA",
+  "AACRAAAAKwAAADUAAABAAAAAHAAAAE0AAAAkAAAAFgAAAC0AAABBAAAAIQAAAC8AAAAlAAAABwAAAC4AAABCAAAAAAAAADAAAAAm",
+  "AAAAGgAAACoAAABEAAAARgAAAEoAAABMAAAACAAAAA8AAABFAAAARwAAAEgAAABLAAAAFAAAAA0AAABDAAAAiQAAADEAAAAnAAAA",
+  "BQAAAE4AAABTAAAAXwAAAFwAAABZAAAAGQAAACIAAABUAAAAYAAAAF0AAABaAAAAFQAAACMAAABVAAAAYQAAAF4AAABbAAAAFwAA",
+  "ADwAAABWAAAAVwAAAIUAAABYAAAAGwAAAB8AAAAyAAAAAAAAAGIAAABjAAAAZQAAAAoAAABSAAAAUAAAAFEAAAAAAAAAOQAAADYA",
+  "AAA3AAAAOAAAAE8AAAAQAAAAEQAAADMAAABJAAAAAAAAAAAAAAA0AAAAAAClWktNAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+].join("");
+/* __END_EMBEDDED_FW__ */
+
+function decodeEmbeddedFirmware() {
+  if (!EMBEDDED_FW_B64) return null;
+  const binStr = atob(EMBEDDED_FW_B64);
+  const out = new Uint8Array(binStr.length);
+  for (let i = 0; i < binStr.length; i++) out[i] = binStr.charCodeAt(i);
+  return out;
+}
+
+function downloadBuiltInFirmware() {
+  const fw = decodeEmbeddedFirmware();
+  if (!fw) {
+    alert("No embedded firmware found in this HTML build.");
+    return;
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([fw], { type: "application/octet-stream" }));
+  a.download = `chimera_km7_gpl_v${EMBEDDED_FW_VER}_isp.bin`;
+  a.click();
+  logISP(`Downloaded embedded GPLv3 v${EMBEDDED_FW_VER} firmware (${fw.length} B, SHA-256 ${EMBEDDED_FW_SHA256.slice(0, 16)}...).`);
+}
+
+async function flashBuiltInFirmware() {
+  try {
+    let buf = decodeEmbeddedFirmware();
+    if (buf) {
+      logISP(`Loaded self-contained embedded GPLv3 v${EMBEDDED_FW_VER} image (${buf.length} B, SHA-256 ${EMBEDDED_FW_SHA256.slice(0, 16)}...)...`);
+    } else {
+      const url = localBridge.default_fw || "releases/chimera_km7_gpl_isp.bin";
+      logISP(`Fetching built-in GPLv3 firmware image (${url})...`);
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error(`Could not fetch ${url} (${resp.status}). Use the file picker instead.`);
+      buf = new Uint8Array(await resp.arrayBuffer());
+    }
+    const fw = normalizeFirmwareTo28K(buf, "chimera_km7_gpl_isp.bin");
+    await flashViaWebHIDOrBridge(fw);
+  } catch (e) {
+    logISP("ERROR: " + e.message);
+    alert("Flash Error: " + e.message);
+  }
+}
+
+async function flashSelectedFile() {
+  const inp = document.getElementById("fwFile");
+  if (!inp.files || !inp.files.length) {
+    alert("Select a .bin or .hex firmware file first!");
+    return;
+  }
+  try {
+    const file = inp.files[0];
+    const buf = new Uint8Array(await file.arrayBuffer());
+    const fw = normalizeFirmwareTo28K(buf, file.name);
+    logISP(`Validated ${file.name} (${fw.length} B, reset LJMP 0x${((fw[1]<<8)|fw[2]).toString(16).padStart(4,"0")}). Starting flash...`);
+    await flashViaWebHIDOrBridge(fw);
+  } catch (e) {
+    logISP("ERROR: " + e.message);
+    alert("Flash Error: " + e.message);
+  }
+}
+
+async function backupFirmware() {
+  try {
+    setISPProg(10);
+    let blobBytes = null;
+    if (localBridge.ok && localBridge.has_sinowisp && localBridge.platform.startsWith("linux")) {
+      logISP("Reading 28,672-byte firmware backup via local Linux sinowisp bridge...");
+      const resp = await fetch("/api/isp/backup", { method: "POST" });
+      if (!resp.ok) {
+        const err = await resp.json();
+        throw new Error(err.error || "Backup failed");
+      }
+      blobBytes = new Uint8Array(await resp.arrayBuffer());
+    } else {
+      const { cmdDev, xferDev } = await openWebHIDBootloaderHandles();
+      logISP("Enabling read window [0x05, 0x55] & reading 14 flash pages over WebHID...");
+      await cmdDev.sendFeatureReport(0x05, new Uint8Array([0x55, 0, 0, 0, 0]));
+      blobBytes = await webhidRead28K(cmdDev, xferDev, (d, t) => setISPProg(Math.round((d / t) * 95)));
+      try { await cmdDev.sendFeatureReport(0x05, new Uint8Array([0x5A, 0, 0, 0, 0])); } catch (_) {}
+    }
+    setISPProg(100);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([blobBytes], { type: "application/octet-stream" }));
+    a.download = "chimera_km7_backup_28k.bin";
+    a.click();
+    logISP(`Downloaded 28,672-byte backup (chimera_km7_backup_28k.bin) and rebooted keyboard!`);
+  } catch (e) {
+    logISP("Backup Error: " + e.message);
+    alert("Backup Error: " + e.message);
+  }
+}
+
+async function triggerAction(act) {
+  const p = new Uint8Array(32);
+  p[0] = 0xC2; p[1] = act;
+  await sendFeat08(p);
+}
+
+async function saveEEPROM() {
+  const p = new Uint8Array(32);
+  p[0] = 0xB2; p[1] = 1;
+  if (await sendFeat08(p)) await refreshFromDevice();
+}
+
+async function reloadEEPROM() {
+  const p = new Uint8Array(32);
+  p[0] = 0xB2; p[1] = 3;
+  if (await sendFeat08(p)) await refreshFromDevice();
+}
+
+/* Initialize page, detect local ISP bridge, and start live WebHID telemetry poll */
+(async function init() {
+  const sel = document.getElementById("kmTarget");
+  KEY_OPTIONS.forEach(([name]) => {
+    const o = document.createElement("option");
+    o.value = name; o.textContent = name;
+    sel.appendChild(o);
+  });
+  renderZones();
+  renderKeyboard();
+  syncCommands();
+
+  try {
+    if (location.protocol.startsWith("http")) {
+      const r = await fetch("/api/bridge");
+      if (r.ok) {
+        localBridge = await r.json();
+        if (localBridge.ok && localBridge.has_sinowisp) {
+          document.getElementById("ispModeBanner").innerHTML =
+            `<strong>Local ISP Flash Bridge Connected (<code>${localBridge.platform}</code> / <code>sinowisp</code>):</strong> 1-click Firmware Backup &amp; Flashing in this browser tab is ready! Live settings &amp; keymap run directly over WebHID.`;
+        }
+      }
+    }
+  } catch (_) {}
+
+  setInterval(() => {
+    if (hidDev && hidDev.opened && document.getElementById("autoPoll").checked) {
+      refreshFromDevice(true);
+    }
+  }, 1500);
+})();
+</script>
+</body>
+</html>
