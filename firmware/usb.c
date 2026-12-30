@@ -91,8 +91,8 @@ static const __code uint8_t k_dev_desc[18] = {
     8u,                       /* bMaxPacketSize0 = 8 */
     (uint8_t)(CHIMERA_VID & 0xFFu), (uint8_t)(CHIMERA_VID >> 8),
     (uint8_t)(CHIMERA_PID & 0xFFu), (uint8_t)(CHIMERA_PID >> 8),
-    /* Device Descriptor: bcdDevice 2.20 */
-    0x20u, 0x02u,             /* bcdDevice 2.20 (GPLv3 + EEPROM + Typer + 1000px Mouse) */
+    /* Device Descriptor: bcdDevice 2.30 */
+    0x30u, 0x02u,             /* bcdDevice 2.30 (Full WebHID Control + EEPROM + Typer + 1000px Mouse) */
     1u, 2u, 3u,               /* Manufacturer, Product, Serial strings */
     1u                        /* bNumConfigurations */
 };
@@ -494,6 +494,31 @@ static void handle_vendor08_rx(void)
     if (cmd == CMD08_GPL_READ_ZONES) {
         s_query_cmd = CMD08_GPL_READ_ZONES;
         s_query_arg = s_ep0_rx_buf[2];
+        return;
+    }
+
+    /* 6b. GPLv3 Set Win-Lock / WASD-Swap / RGB Mute / Edit Zone: [0x08, 0xA3, win_lock, wasd_swap, muted, edit_zone, save] */
+    if (cmd == CMD08_GPL_SET_LOCKS) {
+        if (s_ep0_rx_buf[2]) {
+            g_status_flags |= STATUS_FLAG_WIN_LOCK;
+        } else {
+            g_status_flags &= (uint8_t)~STATUS_FLAG_WIN_LOCK;
+        }
+        if (s_ep0_rx_buf[3]) {
+            g_status_flags |= STATUS_FLAG_WASD_SWAP;
+        } else {
+            g_status_flags &= (uint8_t)~STATUS_FLAG_WASD_SWAP;
+        }
+        g_rgb_cfg.muted = s_ep0_rx_buf[4] ? 1u : 0u;
+        if (s_ep0_rx_buf[5] < CHIMERA_RGB_ZONES) {
+            g_rgb_edit_zone = s_ep0_rx_buf[5];
+        }
+        nvm_mark_dirty(NVM_DIRTY_SETTINGS);
+        g_usb_rgb_dirty     = 1u;
+        g_usb_rgb_flush_now = 1u;
+        if (s_ep0_rx_buf[6]) {
+            g_usb_flash_op = 1u;
+        }
         return;
     }
 

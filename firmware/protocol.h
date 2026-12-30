@@ -15,7 +15,7 @@
 #define CHIMERA_PID                 0x0301u
 
 #define CHIMERA_FW_VER_MAJOR        2u
-#define CHIMERA_FW_VER_MINOR        2u
+#define CHIMERA_FW_VER_MINOR        3u
 
 /* Hardware Geometry */
 #define CHIMERA_MATRIX_COLS         21u
@@ -64,6 +64,9 @@
 #define CMD08_GPL_READ_ZONES        0xA2u
 /* SET_REPORT: [0x08, 0xA2, start_zone(0, 9, 18)]
  * Next GET_REPORT(0x08) returns: [0x08, 0xA2, start_zone, count, R0,G0,B0, ...] */
+
+#define CMD08_GPL_SET_LOCKS         0xA3u
+/* SET_REPORT: [0x08, 0xA3, win_lock(0/1), wasd_swap(0/1), rgb_muted(0/1), edit_zone(0..23), save_flag] */
 
 #define CMD08_GPL_READ_KEYMAP       0xB0u
 /* SET_REPORT: [0x08, 0xB0, start_slot(0..125)]

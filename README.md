@@ -1,10 +1,10 @@
-# Chimera KM7 Open-Source GPLv3 Firmware (`v2.2`), WebHID HTML, CLI & Python UI
+# Chimera KM7 Open-Source GPLv3 Firmware (`v2.3`), Full WebHID Studio & Flasher, CLI & Python UI
 
 Clean-room **GNU GPLv3+** 8051 keyboard firmware (built with **SDCC**), interactive single-file **WebHID & visual configurator** ([readme.html](readme.html)), Linux HID CLI (`chimera-km7-ctl`), and zero-dependency **Windows / Linux Python GUI & CLI** (`gui/chimera_km7_ui.py`) for the **iBUYPOWER Chimera KM7** RGB keyboard (`USB VID:PID 3402:0301`, **Sino Wealth `SH68F903A` / `BYK903`** 1T 8051 MCU).
 
 Repository: <https://github.com/siujacky/chimera_km7_gpl_firmware>
 
-## Key Features (`v2.2`)
+## Key Features (`v2.3`)
 
 - **Explicit `Fn + S` EEPROM Save (Zero Unwanted Writes):** Experiment freely in RAM—settings only write to the wear-leveled 32-slot `SH68F903A` EEPROM journal (`0x6600..0x6DFF`) when you press **`Fn + S`** (flashes **Green ×2**) or explicitly invoke `save` / `--save` / **Save to EEPROM**. Press **`Fn + R`** anytime to reload your saved EEPROM profile (flashes **Cyan ×2**).
 - **Hardware Text-Typer Shortcuts ("Type Out Text"):**
@@ -15,7 +15,9 @@ Repository: <https://github.com/siujacky/chimera_km7_gpl_firmware>
   - **Startup Square Mouse Demo (`Fn + B` toggle, `Fn + D` run now):** Draws a closed-loop square (`max(40, range)` up to `1000×1000 px`) returning to the exact starting pixel while cycling the Mouse RGB zone (`Z23`) through 4 colors.
   - **Periodic Mouse Jiggler (`Fn + M`, `Fn + Up/Down` range `2..500 px`):** Smoothly glides `+range` then `-range` px while shifting the Mouse RGB zone color.
 - **Auto Num Lock Keep-Awake (`Fn + N`, `Fn + T` test):** Double-taps `KC_NUM_LOCK` (`0x53`) so Num Lock always returns to its original state while flashing both the physical Num Lock LED (`P0.2`) and RGB zone (`Z0`) 3 times.
-- **Interactive `readme.html`:** Open [readme.html](readme.html) in any browser for the visual 104-key `Fn` explorer & Windows/Linux command generator, or run `python3 gui/chimera_km7_ui.py --web` (`make web`) in Chrome/Edge for 1-click **live WebHID** browser configuration.
+- **Full WebHID Studio & Browser Firmware Flasher ([readme.html](readme.html)):**
+  - **100% Live Functions & Settings over WebHID:** Live telemetry polling (timers, EEPROM state, 24 RGB zones), RGB modes/colors/gradients, Mouse Keep-Awake (`1..1000 px`), Auto NumLock 3× flash, Win-Lock / WASD-Swap / RGB Mute toggles, Save/Reload/Reset EEPROM, Type Config/Guide triggers, and **full 126-slot Live Matrix Keymap Inspector & Remapper**.
+  - **Browser Firmware Backup & Flashing:** Pure browser **WebHID ISP (`0603:1020`)** flashing & backup on Windows/macOS (works directly from GitHub Pages HTTPS using pre-built [`releases/chimera_km7_gpl_isp.bin`](releases/chimera_km7_gpl_isp.bin) or any `.bin`/`.hex`), plus automatic 1-click local `sinowisp` bridge on Linux via `make web` (`python3 gui/chimera_km7_ui.py --web`).
 
 ## Complete Onboard `Fn` Shortcut Map
 

@@ -4,7 +4,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Chimera KM7 GPLv3 Firmware v2.2 — Interactive Configurator &amp; User Guide</title>
+<title>Chimera KM7 GPLv3 Firmware v2.3 — Full WebHID Studio, Flasher &amp; User Guide</title>
 <style>
   :root {
     --bg: #0d1117;
@@ -317,18 +317,18 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>Chimera KM7 Open-Source GPLv3 Firmware <code>v2.2</code></h1>
+      <h1>Chimera KM7 Open-Source GPLv3 Firmware <code>v2.3</code> — Full WebHID Studio</h1>
       <div class="sub">
         USB <code>3402:0301</code> &bull; Sino Wealth <code>SH68F903A</code> &bull;
-        Explicit <kbd>Fn + S</kbd> EEPROM Save &bull; <code>1..1000 px</code> Mouse Keep-Awake &bull;
-        <kbd>Fn + P</kbd> / <kbd>Fn + H</kbd> Text Typer &bull;
+        100% Live WebHID Settings, 126-Slot Keymap &amp; Firmware Flasher &bull;
         <a href="https://github.com/siujacky/chimera_km7_gpl_firmware" target="_blank" rel="noopener">github.com/siujacky/chimera_km7_gpl_firmware</a>
       </div>
     </div>
     <div class="top-actions">
       <button id="btnConnect" class="primary" onclick="connectWebHID()">Connect Keyboard (WebHID)</button>
-      <button class="save-btn" onclick="saveEEPROM()" title="Same as pressing Fn + S on the keyboard">Save to EEPROM (Fn+S)</button>
-      <button onclick="reloadEEPROM()" title="Same as pressing Fn + R on the keyboard">Reload Saved (Fn+R)</button>
+      <button class="save-btn" onclick="saveEEPROM()" title="Same as pressing Fn + S on the keyboard">Save EEPROM (Fn+S)</button>
+      <button onclick="reloadEEPROM()" title="Same as pressing Fn + R on the keyboard">Reload (Fn+R)</button>
+      <button class="warn-btn" onclick="resetDefaults(false)" title="Same as pressing Fn + Esc on the keyboard">Reset RAM (Fn+Esc)</button>
       <button onclick="triggerAction(4)" title="Types full live configuration into active editor (Fn + P)">Type Config (Fn+P)</button>
       <button onclick="triggerAction(5)" title="Types Quick Guide into active editor (Fn + H)">Type Guide (Fn+H)</button>
     </div>
@@ -340,8 +340,12 @@
       <span id="connText">Offline Mode — Interactive Shortcut Explorer &amp; Command Builder ready</span>
     </div>
     <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+      <label style="font-size:0.8rem; color:var(--muted); display:inline-flex; align-items:center; gap:4px;">
+        <input type="checkbox" id="autoPoll" checked> Live Poll
+      </label>
+      <span id="timerPill" class="pill offline">Timers: --</span>
       <span id="eepromPill" class="pill offline">EEPROM: Press Fn+S to Save</span>
-      <span id="fwPill" class="pill offline">FW v2.2</span>
+      <span id="fwPill" class="pill offline">FW v2.3</span>
     </div>
   </div>
 
@@ -492,6 +496,12 @@
         </div>
       </div>
       <hr style="border:0; border-top:1px solid var(--border); width:100%; margin:2px 0;">
+      <div class="field" style="flex-wrap:wrap;">
+        <label><input type="checkbox" id="chkWinLock" onchange="applyLocks(false)"> Win-Lock (<kbd>Fn+Win</kbd>)</label>
+        <label><input type="checkbox" id="chkWasd" onchange="applyLocks(false)"> WASD&harr;Arrows (<kbd>Fn+W</kbd>)</label>
+        <label><input type="checkbox" id="chkMute" onchange="applyLocks(false)"> Mute LEDs (<kbd>Fn+Pause</kbd>)</label>
+      </div>
+      <hr style="border:0; border-top:1px solid var(--border); width:100%; margin:2px 0;">
       <div class="field">
         <label>Remap Slot:</label>
         <input type="number" id="kmSlot" min="0" max="125" value="114" style="width:68px" oninput="syncCommands()">
@@ -499,6 +509,55 @@
         <select id="kmTarget" onchange="syncCommands()"></select>
         <button onclick="applyKeyRemap()">Remap</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Live 126-Slot Keymap Table & Firmware Flasher / Backup Studio -->
+  <div class="grid-3">
+    <!-- Full 126-Slot Live Keymap Inspector -->
+    <div class="card">
+      <h3>4. Live 126-Slot Matrix Keymap Inspector (WebHID)</h3>
+      <div style="font-size:0.83rem; color:var(--muted);">
+        Reads all 126 physical matrix slots (<code>21 cols &times; 6 rows</code>) directly from keyboard RAM/EEPROM over WebHID. Click any row to load it into the Remap box!
+      </div>
+      <div class="card-actions">
+        <button class="primary" onclick="loadFullKeymap()">Load All 126 Slots from Keyboard</button>
+        <span id="kmCountLbl" style="font-size:0.82rem; color:var(--muted); align-self:center;">Not loaded yet</span>
+      </div>
+      <div style="max-height:220px; overflow-y:auto; border:1px solid var(--border); border-radius:7px; background:#090c10;">
+        <table id="kmTable" style="font-size:0.8rem;">
+          <thead><tr><th>Slot</th><th>Col &times; Row</th><th>HID Hex</th><th>Live Binding</th></tr></thead>
+          <tbody id="kmTableBody">
+            <tr><td colspan="4" style="color:var(--muted);">Connect WebHID and click "Load All 126 Slots from Keyboard"</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Firmware Flasher & Backup Studio -->
+    <div class="card" style="grid-column: span 2;">
+      <h3>5. Firmware Flasher &amp; Backup Studio (Pure Browser WebHID ISP + Linux Bridge)</h3>
+      <div style="font-size:0.83rem; color:var(--muted);" id="ispModeBanner">
+        Checking ISP flashing transport...
+        On <strong>Windows &amp; macOS</strong>, pure browser <strong>WebHID</strong> flashes the Sino Wealth <code>0603:1020</code> ISP bootloader directly (even from GitHub Pages HTTPS!).
+        On <strong>Linux</strong> (where kernel <code>usbhid</code> skips 0-endpoint <code>0603:1020</code>), run <code>make web</code> (<code>python3 gui/chimera_km7_ui.py --web</code>) to enable 1-click browser backup &amp; flashing via the local <code>sinowisp</code> bridge.
+      </div>
+      <div class="field" style="flex-wrap:wrap; gap:8px;">
+        <div>
+          <label>Custom Firmware (<code>.bin</code> 28 KiB or <code>.hex</code>):</label>
+          <input type="file" id="fwFile" accept=".bin,.hex,.ihx" style="font-size:0.82rem;">
+        </div>
+        <div class="card-actions">
+          <button class="save-btn" onclick="flashBuiltInFirmware()">1-Click Flash Built-In GPLv3 v2.3</button>
+          <button class="primary" onclick="flashSelectedFile()">Flash Selected .bin / .hex</button>
+          <button onclick="backupFirmware()">Backup Current Firmware (.bin)</button>
+          <button class="warn-btn" onclick="enterBootloaderOnly()">Enter ISP Mode (0603:1020)</button>
+        </div>
+      </div>
+      <div style="width:100%; background:#090c10; border:1px solid var(--border); border-radius:999px; height:12px; overflow:hidden;">
+        <div id="ispProg" style="width:0%; height:100%; background:linear-gradient(90deg,#00e5ff,#3fb950); transition:width 0.15s;"></div>
+      </div>
+      <pre class="cmd-box" id="ispLog" style="max-height:150px; overflow-y:auto; font-size:0.78rem;">[ISP Ready] Pre-flight safety checks (28,672 B size, 0x0000 LJMP vector, 14-page readback verify before enable) active.</pre>
     </div>
   </div>
 
@@ -566,9 +625,19 @@ const KEY_OPTIONS = [
   ["A",0,0x04],["B",0,0x05],["C",0,0x06],["D",0,0x07],["E",0,0x08],["F",0,0x09],["G",0,0x0A],["H",0,0x0B],
   ["I",0,0x0C],["J",0,0x0D],["K",0,0x0E],["L",0,0x0F],["M",0,0x10],["N",0,0x11],["O",0,0x12],["P",0,0x13],
   ["Q",0,0x14],["R",0,0x15],["S",0,0x16],["T",0,0x17],["U",0,0x18],["V",0,0x19],["W",0,0x1A],["X",0,0x1B],
-  ["Y",0,0x1C],["Z",0,0x1D],["F1",0,0x3A],["F2",0,0x3B],["F3",0,0x3C],["F4",0,0x3D],["F5",0,0x3E],["F6",0,0x3F],
-  ["F7",0,0x40],["F8",0,0x41],["F9",0,0x42],["F10",0,0x43],["F11",0,0x44],["F12",0,0x45],["NONE",0,0]
+  ["Y",0,0x1C],["Z",0,0x1D],["1",0,0x1E],["2",0,0x1F],["3",0,0x20],["4",0,0x21],["5",0,0x22],["6",0,0x23],
+  ["7",0,0x24],["8",0,0x25],["9",0,0x26],["0",0,0x27],["MINUS",0,0x2D],["EQUAL",0,0x2E],["LBRACKET",0,0x2F],
+  ["RBRACKET",0,0x30],["SEMICOLON",0,0x33],["QUOTE",0,0x34],["COMMA",0,0x36],["DOT",0,0x37],["SLASH",0,0x38],
+  ["F1",0,0x3A],["F2",0,0x3B],["F3",0,0x3C],["F4",0,0x3D],["F5",0,0x3E],["F6",0,0x3F],
+  ["F7",0,0x40],["F8",0,0x41],["F9",0,0x42],["F10",0,0x43],["F11",0,0x44],["F12",0,0x45],
+  ["PRINTSCREEN",0,0x46],["SCROLLLOCK",0,0x47],["PAUSE",0,0x48],["RIGHT",0,0x4F],["LEFT",0,0x50],["DOWN",0,0x51],["UP",0,0x52],
+  ["KP_SLASH",0,0x54],["KP_ASTERISK",0,0x55],["KP_MINUS",0,0x56],["KP_PLUS",0,0x57],["KP_ENTER",0,0x58],
+  ["KP_1",0,0x59],["KP_2",0,0x5A],["KP_3",0,0x5B],["KP_4",0,0x5C],["KP_5",0,0x5D],["KP_6",0,0x5E],
+  ["KP_7",0,0x5F],["KP_8",0,0x60],["KP_9",0,0x61],["KP_0",0,0x62],["KP_DOT",0,0x63],["NONE",0,0]
 ];
+
+const COL_PINS = ["P1.4","P1.5","P2.0","P2.1","P2.2","P2.3","P2.4","P2.5","P3.0","P3.1","P3.2","P3.3","P3.4","P3.5","P1.3","P1.2","P1.1","P1.0","P6.0","P6.1","P6.2"];
+const ROW_PINS = ["P7.0","P7.1","P7.2","P7.3","P5.3","P5.4"];
 
 /* Exact 104-key visual layout mapped to Chimera KM7 matrix slots & Fn actions */
 const KB_ROWS = [
@@ -680,6 +749,8 @@ const KB_ROWS = [
 ];
 
 let hidDev = null;
+let hidBusy = false;
+let localBridge = { ok: false, has_sinowisp: false, default_fw: "releases/chimera_km7_gpl_isp.bin" };
 let selectedZone = 0;
 let activeFilter = "all";
 let activeCmdTab = "fn";
@@ -890,67 +961,91 @@ async function connectWebHID() {
   }
 }
 
-async function refreshFromDevice() {
-  if (!hidDev) return;
-  const info = await recvFeat08();
-  const ver = `${info[4]}.${info[5]}`;
-  const saveGen = info[19];
-  const dirty = info[20];
+async function refreshFromDevice(lightOnly = false) {
+  if (!hidDev || hidBusy) return;
+  hidBusy = true;
+  try {
+    const info = await recvFeat08();
+    const ver = `${info[4]}.${info[5]}`;
+    const flags13 = info[13];
+    const saveGen = info[19];
+    const dirty = info[20];
 
-  document.getElementById("connText").textContent = `Connected via WebHID: ${hidDev.productName} (3402:0301)`;
-  document.getElementById("fwPill").textContent = `GPLv3 v${ver}`;
-  document.getElementById("fwPill").className = "pill saved";
+    document.getElementById("connText").textContent = `Connected via WebHID: ${hidDev.productName} (3402:0301)`;
+    document.getElementById("fwPill").textContent = `GPLv3 v${ver}`;
+    document.getElementById("fwPill").className = "pill saved";
 
-  const ep = document.getElementById("eepromPill");
-  if (dirty) {
-    ep.textContent = `EEPROM: UNSAVED CHANGES (Press Fn+S or Save)`;
-    ep.className = "pill unsaved";
-  } else {
-    ep.textContent = saveGen ? `EEPROM: SAVED (Gen #${saveGen})` : `EEPROM: FACTORY DEFAULT`;
-    ep.className = "pill saved";
-  }
+    const ep = document.getElementById("eepromPill");
+    if (dirty) {
+      ep.textContent = `EEPROM: UNSAVED (Fn+S or Save)`;
+      ep.className = "pill unsaved";
+    } else {
+      ep.textContent = saveGen ? `EEPROM: SAVED (#${saveGen})` : `EEPROM: FACTORY DEFAULT`;
+      ep.className = "pill saved";
+    }
 
-  document.getElementById("rgbMode").value = info[6] < 6 ? info[6] : 1;
-  document.getElementById("rgbBr").value = info[7];
-  document.getElementById("rgbBrVal").textContent = info[7] + "/4";
-  document.getElementById("rgbSpd").value = info[8];
-  document.getElementById("rgbSpdVal").textContent = info[8] + "/4";
-  document.getElementById("rgbCol1").value = rgbToHex(info[10], info[11], info[12]);
+    document.getElementById("chkWinLock").checked = !!(flags13 & 0x01);
+    document.getElementById("chkWasd").checked    = !!(flags13 & 0x02);
+    document.getElementById("chkMute").checked    = !!(flags13 & 0x04);
 
-  /* Read Keep-Awake (0xC1) */
-  const q = new Uint8Array(32);
-  q[0] = 0xC1;
-  await hidDev.sendFeatureReport(0x08, q);
-  const ka = await recvFeat08();
-  if (ka[1] === 0xC1) {
-    document.getElementById("mEn").checked = !!(ka[2] & 1);
-    document.getElementById("nEn").checked = !!(ka[2] & 2);
-    document.getElementById("mBoot").checked = !!(ka[2] & 4);
-    document.getElementById("mInt").value = ka[3] | (ka[4] << 8);
-    const step = ka[5] | (ka[21] << 8);
-    document.getElementById("mStep").value = step;
-    document.getElementById("mStepRange").value = step;
-    document.getElementById("mZone").value = ka[6];
-    document.getElementById("mColor").value = rgbToHex(ka[7], ka[8], ka[9]);
-    document.getElementById("nInt").value = ka[10] | (ka[11] << 8);
-    document.getElementById("nZone").value = ka[12];
-    document.getElementById("nColor").value = rgbToHex(ka[13], ka[14], ka[15]);
-  }
+    if (!lightOnly) {
+      document.getElementById("rgbMode").value = info[6] < 6 ? info[6] : 1;
+      document.getElementById("rgbBr").value = info[7];
+      document.getElementById("rgbBrVal").textContent = info[7] + "/4";
+      document.getElementById("rgbSpd").value = info[8];
+      document.getElementById("rgbSpdVal").textContent = info[8] + "/4";
+      document.getElementById("rgbCol1").value = rgbToHex(info[10], info[11], info[12]);
+    }
 
-  /* Read 24 live RGB zones (0xA2) */
-  for (const start of [0, 9, 18]) {
-    const zq = new Uint8Array(32);
-    zq[0] = 0xA2; zq[1] = start;
-    await hidDev.sendFeatureReport(0x08, zq);
-    const zr = await recvFeat08();
-    if (zr[1] === 0xA2) {
-      for (let i = 0; i < zr[3]; i++) {
-        zoneColors[zr[2] + i] = rgbToHex(zr[4 + i*3], zr[5 + i*3], zr[6 + i*3]);
+    /* Read Keep-Awake (0xC1) */
+    const q = new Uint8Array(32);
+    q[0] = 0xC1;
+    await hidDev.sendFeatureReport(0x08, q);
+    const ka = await recvFeat08();
+    if (ka[1] === 0xC1) {
+      const mEn = !!(ka[2] & 1);
+      const nEn = !!(ka[2] & 2);
+      const mcd = ka[16] | (ka[17] << 8);
+      const ncd = ka[18] | (ka[19] << 8);
+      const tp = document.getElementById("timerPill");
+      tp.textContent = `Mouse: ${mEn ? mcd + "s" : "off"} | NumLk: ${nEn ? ncd + "s" : "off"}`;
+      tp.className = (mEn || nEn) ? "pill saved" : "pill offline";
+
+      if (!lightOnly) {
+        document.getElementById("mEn").checked = mEn;
+        document.getElementById("nEn").checked = nEn;
+        document.getElementById("mBoot").checked = !!(ka[2] & 4);
+        document.getElementById("mInt").value = ka[3] | (ka[4] << 8);
+        const step = ka[5] | (ka[21] << 8);
+        document.getElementById("mStep").value = step;
+        document.getElementById("mStepRange").value = step;
+        document.getElementById("mZone").value = ka[6];
+        document.getElementById("mColor").value = rgbToHex(ka[7], ka[8], ka[9]);
+        document.getElementById("nInt").value = ka[10] | (ka[11] << 8);
+        document.getElementById("nZone").value = ka[12];
+        document.getElementById("nColor").value = rgbToHex(ka[13], ka[14], ka[15]);
       }
     }
+
+    /* Read 24 live RGB zones (0xA2) */
+    for (const start of [0, 9, 18]) {
+      const zq = new Uint8Array(32);
+      zq[0] = 0xA2; zq[1] = start;
+      await hidDev.sendFeatureReport(0x08, zq);
+      const zr = await recvFeat08();
+      if (zr[1] === 0xA2) {
+        for (let i = 0; i < zr[3]; i++) {
+          zoneColors[zr[2] + i] = rgbToHex(zr[4 + i*3], zr[5 + i*3], zr[6 + i*3]);
+        }
+      }
+    }
+    renderZones();
+    if (!lightOnly) syncCommands();
+  } catch (e) {
+    /* Device may have disconnected for ISP flashing */
+  } finally {
+    hidBusy = false;
   }
-  renderZones();
-  syncCommands();
 }
 
 async function applyRGB(save) {
@@ -1038,6 +1133,73 @@ async function applyGradientZones() {
   await refreshFromDevice();
 }
 
+async function applyLocks(save) {
+  const p = new Uint8Array(32);
+  p[0] = 0xA3;
+  p[1] = document.getElementById("chkWinLock").checked ? 1 : 0;
+  p[2] = document.getElementById("chkWasd").checked ? 1 : 0;
+  p[3] = document.getElementById("chkMute").checked ? 1 : 0;
+  p[4] = selectedZone;
+  p[5] = save ? 1 : 0;
+  if (await sendFeat08(p)) await refreshFromDevice();
+}
+
+async function resetDefaults(save) {
+  const p = new Uint8Array(32);
+  p[0] = 0xB2; p[1] = 2; p[2] = save ? 1 : 0;
+  if (await sendFeat08(p)) await refreshFromDevice();
+}
+
+function labelForKey(mod, code) {
+  const hit = KEY_OPTIONS.find(k => k[1] === mod && k[2] === code);
+  if (hit) return hit[0];
+  return `MOD:0x${mod.toString(16).padStart(2,"0")}/KC:0x${code.toString(16).padStart(2,"0")}`;
+}
+
+async function loadFullKeymap() {
+  if (!hidDev) {
+    alert("Connect the keyboard via WebHID first!");
+    return;
+  }
+  while (hidBusy) await new Promise(r => setTimeout(r, 30));
+  hidBusy = true;
+  const tbody = document.getElementById("kmTableBody");
+  tbody.innerHTML = "";
+  let activeCount = 0;
+  try {
+    for (let start = 0; start < 126; start += 7) {
+      const q = new Uint8Array(32);
+      q[0] = 0xB0; q[1] = start;
+      await hidDev.sendFeatureReport(0x08, q);
+      const rx = await recvFeat08();
+      if (rx[1] !== 0xB0) break;
+      for (let i = 0; i < rx[3]; i++) {
+        const slot = rx[2] + i;
+        const mod  = rx[4 + i*4 + 1];
+        const code = rx[4 + i*4 + 2];
+        if (slot !== 105 && !mod && !code) continue;
+        activeCount++;
+        const col = Math.floor(slot / 6), row = slot % 6;
+        const lbl = (slot === 105) ? "FN (Hardware Layer)" : labelForKey(mod, code);
+        const tr = document.createElement("tr");
+        tr.style.cursor = "pointer";
+        tr.innerHTML = `<td><code>${slot}</code></td><td>C${col}(${COL_PINS[col]}) &times; R${row}(${ROW_PINS[row]})</td><td><code>${mod.toString(16).padStart(2,"0")} ${code.toString(16).padStart(2,"0")}</code></td><td><strong>${lbl}</strong></td>`;
+        tr.onclick = () => {
+          if (slot !== 105) {
+            document.getElementById("kmSlot").value = slot;
+            if (KEY_OPTIONS.some(k => k[0] === lbl)) document.getElementById("kmTarget").value = lbl;
+            syncCommands();
+          }
+        };
+        tbody.appendChild(tr);
+      }
+    }
+    document.getElementById("kmCountLbl").textContent = `Loaded ${activeCount} active keys across 126 matrix slots`;
+  } finally {
+    hidBusy = false;
+  }
+}
+
 async function applyKeyRemap() {
   const slot = Math.max(0, Math.min(125, parseInt(document.getElementById("kmSlot").value) || 0));
   if (slot === 105) { alert("Slot 105 is the hardware Fn key and cannot be overwritten."); return; }
@@ -1046,7 +1208,255 @@ async function applyKeyRemap() {
   if (!found) return;
   const p = new Uint8Array(32);
   p[0] = 0xB1; p[1] = slot; p[3] = found[1]; p[4] = found[2];
-  if (await sendFeat08(p)) await refreshFromDevice();
+  if (await sendFeat08(p)) {
+    await refreshFromDevice();
+    if (document.getElementById("kmCountLbl").textContent.startsWith("Loaded")) await loadFullKeymap();
+  }
+}
+
+/* ==================== Sino Wealth 0603:1020 WebHID ISP Flasher & Bridge ==================== */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const ISP_FW_SIZE = 0x7000;   // 28,672 bytes
+const ISP_PAGE_SZ = 0x0800;   // 2,048 bytes (14 pages)
+
+function logISP(msg) {
+  const el = document.getElementById("ispLog");
+  const ts = new Date().toLocaleTimeString();
+  el.textContent += `\n[${ts}] ${msg}`;
+  el.scrollTop = el.scrollHeight;
+}
+
+function setISPProg(pct) {
+  document.getElementById("ispProg").style.width = Math.max(0, Math.min(100, pct)) + "%";
+}
+
+function parseIntelHexTo28K(text) {
+  const img = new Uint8Array(ISP_FW_SIZE);
+  let upper = 0;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line.startsWith(":")) continue;
+    const bytes = [];
+    for (let i = 1; i < line.length; i += 2) bytes.push(parseInt(line.slice(i, i + 2), 16));
+    const cnt = bytes[0], addr = (bytes[1] << 8) | bytes[2], rtype = bytes[3];
+    if (rtype === 0x00) {
+      for (let i = 0; i < cnt; i++) {
+        const a = upper + addr + i;
+        if (a < ISP_FW_SIZE) img[a] = bytes[4 + i];
+      }
+    } else if (rtype === 0x01) break;
+    else if (rtype === 0x04) upper = ((bytes[4] << 8) | bytes[5]) << 16;
+  }
+  return img;
+}
+
+function normalizeFirmwareTo28K(uint8, filename = "") {
+  let fw = uint8;
+  if (filename.toLowerCase().endsWith(".hex") || filename.toLowerCase().endsWith(".ihx") ||
+      (fw.length > 10 && fw[0] === 0x3A)) {
+    fw = parseIntelHexTo28K(new TextDecoder().decode(fw));
+  } else if (fw.length === 0x8000) {
+    /* 32 KiB full/JTAG image -> extract 28 KiB app and convert relocated 0x6FFB LJMP to ISP form */
+    fw = new Uint8Array(fw.subarray(0, ISP_FW_SIZE));
+    if (fw[0] === 0x02 && fw[1] === 0x70 && fw[2] === 0x00 && fw[0x6FFB] === 0x02) {
+      fw[1] = fw[0x6FFC]; fw[2] = fw[0x6FFD];
+      fw[0x6FFB] = 0; fw[0x6FFC] = 0; fw[0x6FFD] = 0;
+    }
+  }
+  if (fw.length !== ISP_FW_SIZE) {
+    throw new Error(`Firmware image must be 28,672 bytes (0x7000); got ${fw.length} bytes.`);
+  }
+  if (fw[0] !== 0x02) {
+    throw new Error(`Invalid 8051 reset vector at 0x0000: expected LJMP (0x02), got 0x${fw[0].toString(16)}.`);
+  }
+  if (fw[0x6FFB] !== 0 || fw[0x6FFC] !== 0 || fw[0x6FFD] !== 0) {
+    throw new Error(`Bytes 0x6FFB..0x6FFD must be 0x00 in ISP image.`);
+  }
+  return fw;
+}
+
+async function enterBootloaderOnly() {
+  if (hidDev && hidDev.opened) {
+    logISP("Sending [0x05, 0x75] jump-to-ISP command to keyboard (3402:0301)...");
+    try {
+      await hidDev.sendFeatureReport(0x05, new Uint8Array([0x75, 0, 0, 0, 0]));
+    } catch (_) { /* expected USB disconnect on jump */ }
+    hidDev = null;
+    await sleep(2200);
+    logISP("Keyboard is now in Sino Wealth USB HID ISP Bootloader mode (0603:1020).");
+  } else {
+    logISP("Connect keyboard via WebHID first, or press Fn + Backspace + Esc on the keyboard.");
+  }
+}
+
+async function openWebHIDBootloaderHandles() {
+  if (!("hid" in navigator)) throw new Error("WebHID unavailable in this browser.");
+  if (hidDev && hidDev.opened) {
+    logISP("Switching keyboard (3402:0301) into ISP mode [0x05, 0x75]...");
+    try {
+      await hidDev.sendFeatureReport(0x05, new Uint8Array([0x75, 0, 0, 0, 0]));
+    } catch (_) {}
+    hidDev = null;
+    await sleep(2200);
+  }
+  logISP("Select 'Sino Wealth ISP (0603:1020)' in the browser prompt...");
+  await navigator.hid.requestDevice({
+    filters: [{ vendorId: 0x0603, productId: 0x1020 }, { vendorId: 0x0603, productId: 0x1021 }]
+  });
+  const all = (await navigator.hid.getDevices()).filter(
+    d => d.vendorId === 0x0603 && (d.productId === 0x1020 || d.productId === 0x1021)
+  );
+  if (!all.length) throw new Error("ISP Bootloader (0603:1020) not selected or not visible to OS HID driver.");
+  let cmdDev = null, xferDev = null;
+  for (const d of all) {
+    if (!d.opened) await d.open();
+    for (const c of d.collections) {
+      for (const fr of (c.featureReports || [])) {
+        if (fr.reportId === 0x05) cmdDev = d;
+        if (fr.reportId === 0x06) xferDev = d;
+      }
+    }
+  }
+  cmdDev = cmdDev || all[0];
+  xferDev = xferDev || cmdDev;
+  return { cmdDev, xferDev };
+}
+
+async function webhidRead28K(cmdDev, xferDev, onPage) {
+  await cmdDev.sendFeatureReport(0x05, new Uint8Array([0x52, 0, 0, 0, 0])); // CMD_INIT_READ @ 0x0000
+  const out = new Uint8Array(ISP_FW_SIZE);
+  for (let p = 0; p < 14; p++) {
+    const dv = await xferDev.receiveFeatureReport(0x06);
+    const hasId = (dv.byteLength >= ISP_PAGE_SZ + 2 && dv.getUint8(0) === 0x06);
+    const off = hasId ? 1 : 0;
+    if (dv.getUint8(off) !== 0x72) throw new Error(`ISP page ${p} read header mismatch (got 0x${dv.getUint8(off).toString(16)})`);
+    for (let i = 0; i < ISP_PAGE_SZ; i++) out[p * ISP_PAGE_SZ + i] = dv.getUint8(off + 1 + i);
+    if (onPage) onPage(p + 1, 14);
+  }
+  return out;
+}
+
+async function flashViaWebHIDOrBridge(fw28k) {
+  setISPProg(2);
+  /* Prefer local sinowisp bridge automatically on Linux when served via `make web` */
+  if (localBridge.ok && localBridge.has_sinowisp && localBridge.platform.startsWith("linux")) {
+    logISP("Flashing 28,672 bytes via local Linux sinowisp ISP bridge (full erase + write + readback verify)...");
+    setISPProg(35);
+    const resp = await fetch("/api/isp/flash", { method: "POST", body: fw28k });
+    const res = await resp.json();
+    if (!res.ok) throw new Error(res.error || "Bridge flash failed");
+    setISPProg(100);
+    logISP("SUCCESS! Firmware verified, enabled, and keyboard rebooted:\n" + res.log);
+    await sleep(2500);
+    if (hidDev) await refreshFromDevice();
+    return;
+  }
+
+  /* Pure Browser WebHID ISP Flasher (Windows / macOS / WebHID-exposed 0603:1020) */
+  const { cmdDev, xferDev } = await openWebHIDBootloaderHandles();
+  const work = new Uint8Array(fw28k);
+  work[ISP_FW_SIZE - 4] = work[1];
+  work[ISP_FW_SIZE - 3] = work[2];
+
+  logISP("Erasing application flash (0x0000..0x6FFF) [0x05, 0x45]...");
+  setISPProg(10);
+  await cmdDev.sendFeatureReport(0x05, new Uint8Array([0x45, 0, 0, 0, 0]));
+  await sleep(2200);
+
+  logISP("Writing 14 x 2,048-byte pages [0x05, 0x57 -> 0x06, 0x77]...");
+  await cmdDev.sendFeatureReport(0x05, new Uint8Array([0x57, 0, 0, 0, 0]));
+  for (let p = 0; p < 14; p++) {
+    const pkt = new Uint8Array(ISP_PAGE_SZ + 1);
+    pkt[0] = 0x77;
+    pkt.set(work.subarray(p * ISP_PAGE_SZ, (p + 1) * ISP_PAGE_SZ), 1);
+    await xferDev.sendFeatureReport(0x06, pkt);
+    setISPProg(12 + Math.round(((p + 1) / 14) * 44));
+  }
+
+  work[ISP_FW_SIZE - 4] = 0;
+  work[ISP_FW_SIZE - 3] = 0;
+  logISP("Reading back all 28,672 bytes for byte-for-byte verification...");
+  const readBack = await webhidRead28K(cmdDev, xferDev, (done, tot) => {
+    setISPProg(56 + Math.round((done / tot) * 36));
+  });
+
+  for (let i = 0; i < ISP_FW_SIZE; i++) {
+    if (work[i] !== readBack[i]) {
+      throw new Error(`CRITICAL VERIFY MISMATCH @ 0x${i.toString(16).padStart(4,"0")}: expected 0x${work[i].toString(16)}, got 0x${readBack[i].toString(16)}. Firmware NOT enabled (safe in ISP mode).`);
+    }
+  }
+
+  logISP("Verification 100% PASSED! Enabling relocated boot vector [0x05, 0x55] & rebooting [0x05, 0x5A]...");
+  await cmdDev.sendFeatureReport(0x05, new Uint8Array([0x55, 0, 0, 0, 0]));
+  try {
+    await cmdDev.sendFeatureReport(0x05, new Uint8Array([0x5A, 0, 0, 0, 0]));
+  } catch (_) { /* expected disconnect on reboot */ }
+  setISPProg(100);
+  logISP("SUCCESS! 28,672 bytes flashed, verified, and booted via pure browser WebHID!");
+}
+
+async function flashBuiltInFirmware() {
+  try {
+    const url = localBridge.default_fw || "releases/chimera_km7_gpl_isp.bin";
+    logISP(`Fetching built-in GPLv3 firmware image (${url})...`);
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error(`Could not fetch ${url} (${resp.status}). Use the file picker instead.`);
+    const buf = new Uint8Array(await resp.arrayBuffer());
+    const fw = normalizeFirmwareTo28K(buf, url);
+    await flashViaWebHIDOrBridge(fw);
+  } catch (e) {
+    logISP("ERROR: " + e.message);
+    alert("Flash Error: " + e.message);
+  }
+}
+
+async function flashSelectedFile() {
+  const inp = document.getElementById("fwFile");
+  if (!inp.files || !inp.files.length) {
+    alert("Select a .bin or .hex firmware file first!");
+    return;
+  }
+  try {
+    const file = inp.files[0];
+    const buf = new Uint8Array(await file.arrayBuffer());
+    const fw = normalizeFirmwareTo28K(buf, file.name);
+    logISP(`Validated ${file.name} (${fw.length} B, reset LJMP 0x${((fw[1]<<8)|fw[2]).toString(16).padStart(4,"0")}). Starting flash...`);
+    await flashViaWebHIDOrBridge(fw);
+  } catch (e) {
+    logISP("ERROR: " + e.message);
+    alert("Flash Error: " + e.message);
+  }
+}
+
+async function backupFirmware() {
+  try {
+    setISPProg(10);
+    let blobBytes = null;
+    if (localBridge.ok && localBridge.has_sinowisp && localBridge.platform.startsWith("linux")) {
+      logISP("Reading 28,672-byte firmware backup via local Linux sinowisp bridge...");
+      const resp = await fetch("/api/isp/backup", { method: "POST" });
+      if (!resp.ok) {
+        const err = await resp.json();
+        throw new Error(err.error || "Backup failed");
+      }
+      blobBytes = new Uint8Array(await resp.arrayBuffer());
+    } else {
+      const { cmdDev, xferDev } = await openWebHIDBootloaderHandles();
+      logISP("Enabling read window [0x05, 0x55] & reading 14 flash pages over WebHID...");
+      await cmdDev.sendFeatureReport(0x05, new Uint8Array([0x55, 0, 0, 0, 0]));
+      blobBytes = await webhidRead28K(cmdDev, xferDev, (d, t) => setISPProg(Math.round((d / t) * 95)));
+      try { await cmdDev.sendFeatureReport(0x05, new Uint8Array([0x5A, 0, 0, 0, 0])); } catch (_) {}
+    }
+    setISPProg(100);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([blobBytes], { type: "application/octet-stream" }));
+    a.download = "chimera_km7_backup_28k.bin";
+    a.click();
+    logISP(`Downloaded 28,672-byte backup (chimera_km7_backup_28k.bin) and rebooted keyboard!`);
+  } catch (e) {
+    logISP("Backup Error: " + e.message);
+    alert("Backup Error: " + e.message);
+  }
 }
 
 async function triggerAction(act) {
@@ -1067,8 +1477,8 @@ async function reloadEEPROM() {
   if (await sendFeat08(p)) await refreshFromDevice();
 }
 
-/* Initialize page */
-(function init() {
+/* Initialize page, detect local ISP bridge, and start live WebHID telemetry poll */
+(async function init() {
   const sel = document.getElementById("kmTarget");
   KEY_OPTIONS.forEach(([name]) => {
     const o = document.createElement("option");
@@ -1078,6 +1488,25 @@ async function reloadEEPROM() {
   renderZones();
   renderKeyboard();
   syncCommands();
+
+  try {
+    if (location.protocol.startsWith("http")) {
+      const r = await fetch("/api/bridge");
+      if (r.ok) {
+        localBridge = await r.json();
+        if (localBridge.ok && localBridge.has_sinowisp) {
+          document.getElementById("ispModeBanner").innerHTML =
+            `<strong>Local ISP Flash Bridge Connected (<code>${localBridge.platform}</code> / <code>sinowisp</code>):</strong> 1-click Firmware Backup &amp; Flashing in this browser tab is ready! Live settings &amp; keymap run directly over WebHID.`;
+        }
+      }
+    }
+  } catch (_) {}
+
+  setInterval(() => {
+    if (hidDev && hidDev.opened && document.getElementById("autoPoll").checked) {
+      refreshFromDevice(true);
+    }
+  }, 1500);
 })();
 </script>
 </body>

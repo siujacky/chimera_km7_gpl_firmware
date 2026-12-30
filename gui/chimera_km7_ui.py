@@ -39,6 +39,7 @@ CMD08_STOCK_SW_SUB      = 0xF9
 CMD08_GPL_SET_RGB       = 0xA0
 CMD08_GPL_SET_ZONE      = 0xA1
 CMD08_GPL_READ_ZONES    = 0xA2
+CMD08_GPL_SET_LOCKS     = 0xA3
 CMD08_GPL_READ_KEYMAP   = 0xB0
 CMD08_GPL_WRITE_KEY     = 0xB1
 CMD08_GPL_FLASH_OP      = 0xB2
@@ -456,6 +457,17 @@ class ChimeraDevice:
         tx[2] = slot
         tx[4] = mod
         tx[5] = code
+        self.set_feature(tx)
+
+    def set_locks(self, win_lock: bool, wasd_swap: bool, muted: bool, edit_zone: int = 0, save: bool = False):
+        tx = bytearray(LEN_REPORT_08)
+        tx[0] = REPORT_ID_VENDOR
+        tx[1] = CMD08_GPL_SET_LOCKS
+        tx[2] = 1 if win_lock else 0
+        tx[3] = 1 if wasd_swap else 0
+        tx[4] = 1 if muted else 0
+        tx[5] = max(0, min(23, int(edit_zone)))
+        tx[6] = 1 if save else 0
         self.set_feature(tx)
 
     def save_flash(self):
@@ -974,19 +986,123 @@ def launch_gtk4_gui():
     app.run(None)
 
 
+def _find_sinowisp(root_dir: str):
+    import shutil
+    cand = os.path.join(os.path.dirname(root_dir), "bin", "sinowisp")
+    if os.path.isfile(cand) and os.access(cand, os.X_OK):
+        return cand
+    return shutil.which("sinowisp")
+
+
 def launch_web_server(port: int = 8765):
     import http.server
+    import json
+    import subprocess
+    import tempfile
     import webbrowser
     root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    sinowisp_bin = _find_sinowisp(root_dir)
 
-    class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    class BridgeHandler(http.server.SimpleHTTPRequestHandler):
         def __init__(self, *a, **kw):
             super().__init__(*a, directory=root_dir, **kw)
 
+        def _send_json(self, status: int, obj: dict):
+            raw = json.dumps(obj).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self):
+            if self.path.startswith("/api/bridge"):
+                rel_fw = "releases/chimera_km7_gpl_isp.bin"
+                bld_fw = "build/chimera_km7_gpl_isp.bin"
+                fw_rel = bld_fw if os.path.isfile(os.path.join(root_dir, bld_fw)) else (
+                    rel_fw if os.path.isfile(os.path.join(root_dir, rel_fw)) else ""
+                )
+                self._send_json(200, {
+                    "ok": True,
+                    "platform": sys.platform,
+                    "has_sinowisp": bool(sinowisp_bin),
+                    "sinowisp": sinowisp_bin or "",
+                    "default_fw": fw_rel,
+                })
+                return
+            super().do_GET()
+
+        def do_POST(self):
+            if self.path == "/api/isp/backup":
+                if not sinowisp_bin:
+                    self._send_json(500, {"ok": False, "error": "sinowisp binary not found in PATH or ../bin/sinowisp"})
+                    return
+                with tempfile.NamedTemporaryFile(suffix=".bin", delete=False) as tf:
+                    tmp_out = tf.name
+                try:
+                    proc = subprocess.run(
+                        [sinowisp_bin, "read", "--format", "bin", "--platform", "sh68f881",
+                         "--vendor_id", "0x3402", "--product_id", "0x0301",
+                         "--isp_iface_num", "1", "--isp_report_id", "5", tmp_out],
+                        capture_output=True, text=True, timeout=45,
+                    )
+                    if proc.returncode != 0 or not os.path.isfile(tmp_out):
+                        self._send_json(500, {"ok": False, "error": (proc.stderr or proc.stdout).strip()})
+                        return
+                    data = open(tmp_out, "rb").read()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/octet-stream")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Content-Disposition", 'attachment; filename="chimera_km7_backup_28k.bin"')
+                    self.end_headers()
+                    self.wfile.write(data)
+                finally:
+                    if os.path.exists(tmp_out):
+                        os.unlink(tmp_out)
+                return
+
+            if self.path == "/api/isp/flash":
+                if not sinowisp_bin:
+                    self._send_json(500, {"ok": False, "error": "sinowisp binary not found in PATH or ../bin/sinowisp"})
+                    return
+                clen = int(self.headers.get("Content-Length", "0"))
+                fw = self.rfile.read(clen)
+                if len(fw) != 0x7000:
+                    self._send_json(400, {"ok": False, "error": f"Firmware must be exactly 28672 bytes (got {len(fw)})"})
+                    return
+                if fw[0] != 0x02:
+                    self._send_json(400, {"ok": False, "error": f"Byte 0x0000 must be LJMP (0x02), got 0x{fw[0]:02X}"})
+                    return
+                if any(b != 0 for b in fw[0x6FFB:0x6FFE]):
+                    self._send_json(400, {"ok": False, "error": "Bytes 0x6FFB..0x6FFD must be 0x00 in ISP format image"})
+                    return
+                with tempfile.NamedTemporaryFile(suffix=".bin", delete=False) as tf:
+                    tf.write(fw)
+                    tmp_in = tf.name
+                try:
+                    proc = subprocess.run(
+                        [sinowisp_bin, "write", "--force", "--platform", "sh68f881",
+                         "--vendor_id", "0x3402", "--product_id", "0x0301",
+                         "--isp_iface_num", "1", "--isp_report_id", "5", tmp_in],
+                        capture_output=True, text=True, timeout=60,
+                    )
+                    log_txt = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
+                    if proc.returncode != 0:
+                        self._send_json(500, {"ok": False, "error": log_txt})
+                        return
+                    self._send_json(200, {"ok": True, "log": log_txt})
+                finally:
+                    if os.path.exists(tmp_in):
+                        os.unlink(tmp_in)
+                return
+
+            self._send_json(404, {"ok": False, "error": "Unknown endpoint"})
+
     url = f"http://127.0.0.1:{port}/readme.html"
-    with http.server.ThreadingHTTPServer(("127.0.0.1", port), QuietHandler) as srv:
-        print(f"Serving Chimera KM7 WebHID Configurator & Guide at: {url}")
-        print("Open this URL in Chrome / Chromium / Edge to use live WebHID (Ctrl+C to stop).")
+    with http.server.ThreadingHTTPServer(("127.0.0.1", port), BridgeHandler) as srv:
+        print(f"Serving Chimera KM7 WebHID Studio & Local ISP Bridge at: {url}")
+        print(f"Local ISP Flash Bridge: {'ENABLED (' + sinowisp_bin + ')' if sinowisp_bin else 'WebHID-only'}")
+        print("Open this URL in Chrome / Chromium / Edge (Ctrl+C to stop).")
         try:
             webbrowser.open(url)
         except Exception:

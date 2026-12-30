@@ -38,7 +38,7 @@ static __xdata uint8_t  s_typer_nkro[22];
 
 /* Complete Quick Guide stored in Code Flash ROM (zero RAM footprint) */
 static const __code char k_quick_guide[] =
-    "=== CHIMERA KM7 GPLv3 QUICK GUIDE (FW v2.2) ===\n"
+    "=== CHIMERA KM7 GPLv3 QUICK GUIDE (FW v2.3) ===\n"
     "[REPO] https://github.com/siujacky/chimera_km7_gpl_firmware\n"
     "[SAVE / RELOAD EEPROM] Fn+S: Save Settings to EEPROM (Green x2) | Fn+R: Reload Saved (Cyan x2)\n"
     "[TYPE-OUT REPORTS] Fn+P or Fn+PrtSc: Type Live Config | Fn+H or Fn+G: Type Quick Guide (Esc cancels)\n"
@@ -207,7 +207,7 @@ static void format_live_config(void)
     uint8_t s;
     s_buf_len = 0u;
 
-    buf_puts_rom("=== CHIMERA KM7 GPLv3 LIVE CONFIG (FW v2.2) ===\n");
+    buf_puts_rom("=== CHIMERA KM7 GPLv3 LIVE CONFIG (FW v2.3) ===\n");
     buf_puts_rom("[REPO] https://github.com/siujacky/chimera_km7_gpl_firmware\n");
 
     buf_puts_rom("[EEPROM] Status=");

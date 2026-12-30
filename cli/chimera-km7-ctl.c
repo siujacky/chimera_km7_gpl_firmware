@@ -431,6 +431,7 @@ static void print_usage(const char *prog)
         "                   [--mouse-zone 0..23] [--mouse-color RRGGBB] [--numlock on|off]\n"
         "                   [--numlock-interval SEC] [--numlock-zone 0..23] [--numlock-color RRGGBB] [--save]\n"
         "  %s keepawake <demo|pulse-mouse|pulse-numlock|type-config|type-guide>\n"
+        "  %s locks [--winlock on|off] [--wasd on|off] [--mute on|off] [--save]\n"
         "  %s keymap dump\n"
         "  %s keymap set <slot_0..125|FROM_KEY> <TO_KEY>\n"
         "  %s save               (Explicitly save all live settings & keymap to EEPROM, same as Fn+S)\n"
@@ -439,7 +440,7 @@ static void print_usage(const char *prog)
         "  %s type-config        (Have keyboard type out live config as text, same as Fn+P)\n"
         "  %s type-guide         (Have keyboard type out Quick Guide as text, same as Fn+H)\n"
         "  %s bootloader\n",
-        prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog);
+        prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog);
 }
 
 int main(int argc, char **argv)
@@ -715,6 +716,48 @@ int main(int argc, char **argv)
         } else {
             print_usage(argv[0]);
             rc = 1;
+        }
+    } else if (!strcmp(argv[1], "locks")) {
+        uint8_t cur[REPORT_VENDOR_TOTAL_LEN] = {0};
+        if (hid_get_feature(fd, REPORT_ID_VENDOR, cur, sizeof(cur)) < 0) {
+            perror("HIDIOCGFEATURE");
+            close(fd);
+            return 1;
+        }
+        uint8_t winlock = (cur[13] & STATUS_FLAG_WIN_LOCK) ? 1u : 0u;
+        uint8_t wasd    = (cur[13] & STATUS_FLAG_WASD_SWAP) ? 1u : 0u;
+        uint8_t muted   = (cur[13] & STATUS_FLAG_LED_MUTED) ? 1u : 0u;
+        uint8_t ezone   = cur[21];
+        uint8_t save    = 0u;
+        for (int i = 2; i < argc; i++) {
+            if (!strcmp(argv[i], "--winlock") && i + 1 < argc) {
+                const char *v = argv[++i];
+                winlock = (!strcasecmp(v, "on") || !strcmp(v, "1")) ? 1u : 0u;
+            } else if (!strcmp(argv[i], "--wasd") && i + 1 < argc) {
+                const char *v = argv[++i];
+                wasd = (!strcasecmp(v, "on") || !strcmp(v, "1")) ? 1u : 0u;
+            } else if (!strcmp(argv[i], "--mute") && i + 1 < argc) {
+                const char *v = argv[++i];
+                muted = (!strcasecmp(v, "on") || !strcmp(v, "1")) ? 1u : 0u;
+            } else if (!strcmp(argv[i], "--save")) {
+                save = 1u;
+            }
+        }
+        uint8_t tx[REPORT_VENDOR_TOTAL_LEN] = {0};
+        tx[0] = REPORT_ID_VENDOR;
+        tx[1] = CMD08_GPL_SET_LOCKS;
+        tx[2] = winlock;
+        tx[3] = wasd;
+        tx[4] = muted;
+        tx[5] = ezone;
+        tx[6] = save;
+        if (hid_set_feature(fd, tx, sizeof(tx)) < 0) {
+            perror("HIDIOCSFEATURE");
+            rc = 1;
+        } else {
+            printf("Updated locks: Win-Lock=%s, WASD-Swap=%s, RGB-Mute=%s%s\n",
+                   winlock ? "ON" : "off", wasd ? "ON" : "off", muted ? "ON" : "off",
+                   save ? " (saved to EEPROM)" : " (live in RAM; run 'save' or press Fn+S to persist)");
         }
     } else if (!strcmp(argv[1], "keymap") && argc >= 3) {
         if (!strcmp(argv[2], "dump")) {
