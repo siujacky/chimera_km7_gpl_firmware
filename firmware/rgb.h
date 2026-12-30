@@ -1,0 +1,60 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/*
+ * 24-Zone WS2812B RGB Engine for iBUYPOWER Chimera KM7 (SH68F903A, P5.2)
+ *
+ * Copyright (C) 2026 Chimera KM7 GPL Contributors
+ */
+
+#ifndef CHIMERA_KM7_RGB_H
+#define CHIMERA_KM7_RGB_H
+
+#include <stdint.h>
+#include "protocol.h"
+
+typedef struct {
+    uint8_t magic;       /* 0xAA when valid */
+    uint8_t mode;        /* RGB_MODE_* */
+    uint8_t brightness;  /* 0..4 */
+    uint8_t speed;       /* 0..4 */
+    uint8_t color_idx;   /* 0..6 preset color index */
+    uint8_t static_r;
+    uint8_t static_g;
+    uint8_t static_b;
+    uint8_t muted;       /* 1 if toggled off via Fn+Pause */
+} rgb_config_t;
+
+extern __xdata rgb_config_t g_rgb_cfg;
+extern __xdata uint8_t g_rgb_edit_zone;
+extern __xdata uint8_t g_zone_r[CHIMERA_RGB_ZONES];
+extern __xdata uint8_t g_zone_g[CHIMERA_RGB_ZONES];
+extern __xdata uint8_t g_zone_b[CHIMERA_RGB_ZONES];
+extern __xdata uint8_t g_custom_r[CHIMERA_RGB_ZONES];
+extern __xdata uint8_t g_custom_g[CHIMERA_RGB_ZONES];
+extern __xdata uint8_t g_custom_b[CHIMERA_RGB_ZONES];
+
+void rgb_init(void);
+void rgb_reset_defaults(void);
+void rgb_tick_20ms(void);
+void rgb_flush_now(void);
+void rgb_mark_dirty(void);
+
+void rgb_load_custom_zones_from_flash(void);
+void rgb_save_custom_zones_to_flash(void);
+void rgb_get_preset_color(uint8_t idx, uint8_t *r, uint8_t *g, uint8_t *b);
+
+/* Visual feedback overlays for onboard Fn shortcuts & EEPROM Save/Reload */
+void rgb_preview_zone(uint8_t zone, uint8_t r, uint8_t g, uint8_t b);
+void rgb_flash_banner(uint8_t r, uint8_t g, uint8_t b, uint8_t blinks);
+
+/* Onboard keyboard RGB controls */
+void rgb_cycle_mode(void);
+void rgb_cycle_color(void);
+void rgb_brightness_up(void);
+void rgb_brightness_down(void);
+void rgb_speed_up(void);
+void rgb_speed_down(void);
+void rgb_toggle_mute(void);
+void rgb_edit_zone_step(int8_t dir);
+void rgb_edit_zone_cycle_color(void);
+
+#endif /* CHIMERA_KM7_RGB_H */

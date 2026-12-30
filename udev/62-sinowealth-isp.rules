@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Unprivileged uaccess rules for iBUYPOWER Chimera KM7 (3402:0301) and Sino Wealth USB HID ISP (0603:1020/1021)
+# Install: sudo cp udev/62-sinowealth-isp.rules /etc/udev/rules.d/ && sudo udevadm control --reload-rules && sudo udevadm trigger
+
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3402", ATTRS{idProduct}=="0301", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="3402", ATTR{idProduct}=="0301", MODE="0660", TAG+="uaccess"
+
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0603", ATTRS{idProduct}=="1020", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="0603", ATTR{idProduct}=="1020", MODE="0660", TAG+="uaccess"
+
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0603", ATTRS{idProduct}=="1021", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="0603", ATTR{idProduct}=="1021", MODE="0660", TAG+="uaccess"

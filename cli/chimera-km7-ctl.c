@@ -1,0 +1,828 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/*
+ * chimera-km7-ctl: Linux RGB & Keymap Control Utility for iBUYPOWER Chimera KM7
+ * Targets USB VID:PID 3402:0301 (Interface 1, HID Feature Reports 0x05 & 0x08)
+ * Compatible with both Chimera KM7 GPLv3 Firmware and Stock OEM Firmware.
+ *
+ * Copyright (C) 2026 Chimera KM7 GPL Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
+#define _GNU_SOURCE
+#include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/hidraw.h>
+#include <linux/input.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+
+#include "../firmware/protocol.h"
+
+typedef struct {
+    const char *name;
+    uint8_t mod;
+    uint8_t code;
+} key_name_t;
+
+static const key_name_t k_key_names[] = {
+    { "NONE", 0x00, 0x00 },
+    { "A", 0, 0x04 }, { "B", 0, 0x05 }, { "C", 0, 0x06 }, { "D", 0, 0x07 },
+    { "E", 0, 0x08 }, { "F", 0, 0x09 }, { "G", 0, 0x0A }, { "H", 0, 0x0B },
+    { "I", 0, 0x0C }, { "J", 0, 0x0D }, { "K", 0, 0x0E }, { "L", 0, 0x0F },
+    { "M", 0, 0x10 }, { "N", 0, 0x11 }, { "O", 0, 0x12 }, { "P", 0, 0x13 },
+    { "Q", 0, 0x14 }, { "R", 0, 0x15 }, { "S", 0, 0x16 }, { "T", 0, 0x17 },
+    { "U", 0, 0x18 }, { "V", 0, 0x19 }, { "W", 0, 0x1A }, { "X", 0, 0x1B },
+    { "Y", 0, 0x1C }, { "Z", 0, 0x1D },
+    { "1", 0, 0x1E }, { "2", 0, 0x1F }, { "3", 0, 0x20 }, { "4", 0, 0x21 },
+    { "5", 0, 0x22 }, { "6", 0, 0x23 }, { "7", 0, 0x24 }, { "8", 0, 0x25 },
+    { "9", 0, 0x26 }, { "0", 0, 0x27 },
+    { "ENTER", 0, 0x28 }, { "ESC", 0, 0x29 }, { "ESCAPE", 0, 0x29 },
+    { "BACKSPACE", 0, 0x2A }, { "BSPC", 0, 0x2A }, { "TAB", 0, 0x2B },
+    { "SPACE", 0, 0x2C }, { "MINUS", 0, 0x2D }, { "EQUAL", 0, 0x2E },
+    { "LBRACKET", 0, 0x2F }, { "RBRACKET", 0, 0x30 }, { "BACKSLASH", 0, 0x31 },
+    { "NONUS_HASH", 0, 0x32 }, { "SEMICOLON", 0, 0x33 }, { "QUOTE", 0, 0x34 },
+    { "GRAVE", 0, 0x35 }, { "COMMA", 0, 0x36 }, { "DOT", 0, 0x37 },
+    { "SLASH", 0, 0x38 }, { "CAPSLOCK", 0, 0x39 }, { "CAPS", 0, 0x39 },
+    { "F1", 0, 0x3A }, { "F2", 0, 0x3B }, { "F3", 0, 0x3C }, { "F4", 0, 0x3D },
+    { "F5", 0, 0x3E }, { "F6", 0, 0x3F }, { "F7", 0, 0x40 }, { "F8", 0, 0x41 },
+    { "F9", 0, 0x42 }, { "F10", 0, 0x43 }, { "F11", 0, 0x44 }, { "F12", 0, 0x45 },
+    { "PRINTSCREEN", 0, 0x46 }, { "SCROLLLOCK", 0, 0x47 }, { "PAUSE", 0, 0x48 },
+    { "INSERT", 0, 0x49 }, { "HOME", 0, 0x4A }, { "PAGEUP", 0, 0x4B },
+    { "DELETE", 0, 0x4C }, { "END", 0, 0x4D }, { "PAGEDOWN", 0, 0x4E },
+    { "RIGHT", 0, 0x4F }, { "LEFT", 0, 0x50 }, { "DOWN", 0, 0x51 }, { "UP", 0, 0x52 },
+    { "NUMLOCK", 0, 0x53 }, { "KP_SLASH", 0, 0x54 }, { "KP_ASTERISK", 0, 0x55 },
+    { "KP_MINUS", 0, 0x56 }, { "KP_PLUS", 0, 0x57 }, { "KP_ENTER", 0, 0x58 },
+    { "KP_1", 0, 0x59 }, { "KP_2", 0, 0x5A }, { "KP_3", 0, 0x5B },
+    { "KP_4", 0, 0x5C }, { "KP_5", 0, 0x5D }, { "KP_6", 0, 0x5E },
+    { "KP_7", 0, 0x5F }, { "KP_8", 0, 0x60 }, { "KP_9", 0, 0x61 },
+    { "KP_0", 0, 0x62 }, { "KP_DOT", 0, 0x63 }, { "NONUS_BSLASH", 0, 0x64 },
+    { "APP", 0, 0x65 }, { "MENU", 0, 0x65 },
+    { "KP_COMMA", 0, 0x85 }, { "RO", 0, 0x87 }, { "YEN", 0, 0x89 },
+    { "LANG1", 0, 0x90 }, { "LANG2", 0, 0x91 },
+    /* Modifiers */
+    { "LCTRL",  0x01, 0x00 }, { "LSHIFT", 0x02, 0x00 },
+    { "LALT",   0x04, 0x00 }, { "LGUI",   0x08, 0x00 }, { "LWIN", 0x08, 0x00 },
+    { "RCTRL",  0x10, 0x00 }, { "RSHIFT", 0x20, 0x00 },
+    { "RALT",   0x40, 0x00 }, { "RGUI",   0x80, 0x00 }, { "RWIN", 0x80, 0x00 },
+};
+
+static const char *k_col_pins[CHIMERA_MATRIX_COLS] = {
+    "P1.4", "P1.5", "P2.0", "P2.1", "P2.2", "P2.3", "P2.4",
+    "P2.5", "P3.0", "P3.1", "P3.2", "P3.3", "P3.4", "P3.5",
+    "P1.3", "P1.2", "P1.1", "P1.0", "P6.0", "P6.1", "P6.2"
+};
+
+static const char *k_row_pins[CHIMERA_MATRIX_ROWS] = {
+    "P7.0", "P7.1", "P7.2", "P7.3", "P5.3", "P5.4"
+};
+
+static const char *mode_to_str(uint8_t mode)
+{
+    switch (mode) {
+    case RGB_MODE_OFF:      return "off";
+    case RGB_MODE_WAVE:     return "wave";
+    case RGB_MODE_STATIC:   return "static";
+    case RGB_MODE_BREATHE:  return "breathe";
+    case RGB_MODE_SPECTRUM: return "spectrum";
+    case RGB_MODE_CUSTOM:   return "custom";
+    default:                return "unknown";
+    }
+}
+
+static int parse_mode(const char *s)
+{
+    if (!strcasecmp(s, "off"))      return RGB_MODE_OFF;
+    if (!strcasecmp(s, "wave"))     return RGB_MODE_WAVE;
+    if (!strcasecmp(s, "static"))   return RGB_MODE_STATIC;
+    if (!strcasecmp(s, "breathe"))  return RGB_MODE_BREATHE;
+    if (!strcasecmp(s, "spectrum")) return RGB_MODE_SPECTRUM;
+    if (!strcasecmp(s, "custom"))   return RGB_MODE_CUSTOM;
+    return -1;
+}
+
+static bool parse_hex_rgb(const char *s, uint8_t *r, uint8_t *g, uint8_t *b)
+{
+    if (s[0] == '#') {
+        s++;
+    }
+    if (strlen(s) != 6) {
+        return false;
+    }
+    char *end = NULL;
+    unsigned long v = strtoul(s, &end, 16);
+    if (!end || *end != '\0') {
+        return false;
+    }
+    *r = (uint8_t)((v >> 16) & 0xFFu);
+    *g = (uint8_t)((v >> 8) & 0xFFu);
+    *b = (uint8_t)(v & 0xFFu);
+    return true;
+}
+
+static const char *lookup_key_label(uint8_t mod, uint8_t code, char *tmp, size_t tmpsz)
+{
+    for (size_t i = 0; i < sizeof(k_key_names) / sizeof(k_key_names[0]); i++) {
+        if (k_key_names[i].mod == mod && k_key_names[i].code == code) {
+            return k_key_names[i].name;
+        }
+    }
+    snprintf(tmp, tmpsz, "MOD:0x%02X/KC:0x%02X", mod, code);
+    return tmp;
+}
+
+static bool parse_key_spec(const char *s, uint8_t *mod_out, uint8_t *code_out)
+{
+    for (size_t i = 0; i < sizeof(k_key_names) / sizeof(k_key_names[0]); i++) {
+        if (!strcasecmp(s, k_key_names[i].name)) {
+            *mod_out  = k_key_names[i].mod;
+            *code_out = k_key_names[i].code;
+            return true;
+        }
+    }
+    if (!strncasecmp(s, "0x", 2)) {
+        char *end = NULL;
+        unsigned long v = strtoul(s, &end, 16);
+        if (end && *end == '\0' && v <= 0xFFu) {
+            *mod_out  = 0u;
+            *code_out = (uint8_t)v;
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Check whether a hidraw descriptor contains Feature Report IDs 0x05 and 0x08 */
+static bool descriptor_has_vendor_reports(int fd)
+{
+    int desc_size = 0;
+    struct hidraw_report_descriptor rpt_desc;
+
+    if (ioctl(fd, HIDIOCGRDESCSIZE, &desc_size) < 0 || desc_size <= 0 || desc_size > HID_MAX_DESCRIPTOR_SIZE) {
+        return false;
+    }
+    memset(&rpt_desc, 0, sizeof(rpt_desc));
+    rpt_desc.size = (uint32_t)desc_size;
+    if (ioctl(fd, HIDIOCGRDESC, &rpt_desc) < 0) {
+        return false;
+    }
+
+    bool has_05 = false, has_08 = false;
+    for (int i = 0; i + 1 < desc_size; i++) {
+        if (rpt_desc.value[i] == 0x85u) {
+            if (rpt_desc.value[i + 1] == REPORT_ID_ISP)    has_05 = true;
+            if (rpt_desc.value[i + 1] == REPORT_ID_VENDOR) has_08 = true;
+        }
+    }
+    return has_05 && has_08;
+}
+
+static int open_chimera_hidraw(char *path_out, size_t path_sz)
+{
+    DIR *d = opendir("/sys/class/hidraw");
+    if (!d) {
+        perror("opendir(/sys/class/hidraw)");
+        return -1;
+    }
+
+    struct dirent *ent;
+    while ((ent = readdir(d)) != NULL) {
+        if (strncmp(ent->d_name, "hidraw", 6) != 0) {
+            continue;
+        }
+        char devpath[300];
+        snprintf(devpath, sizeof(devpath), "/dev/%s", ent->d_name);
+        int fd = open(devpath, O_RDWR);
+        if (fd < 0) {
+            continue;
+        }
+
+        struct hidraw_devinfo info;
+        memset(&info, 0, sizeof(info));
+        if (ioctl(fd, HIDIOCGRAWINFO, &info) == 0 &&
+            info.bustype == BUS_USB &&
+            (uint16_t)info.vendor == CHIMERA_VID &&
+            (uint16_t)info.product == CHIMERA_PID &&
+            descriptor_has_vendor_reports(fd)) {
+            if (path_out) {
+                snprintf(path_out, path_sz, "%s", devpath);
+            }
+            closedir(d);
+            return fd;
+        }
+        close(fd);
+    }
+
+    closedir(d);
+    fprintf(stderr, "Error: Chimera KM7 vendor HID interface (3402:0301) not found or permission denied.\n");
+    return -1;
+}
+
+static int hid_set_feature(int fd, const uint8_t *buf, size_t len)
+{
+    uint8_t tmp[64];
+    if (len > sizeof(tmp)) {
+        return -EINVAL;
+    }
+    memcpy(tmp, buf, len);
+    return ioctl(fd, HIDIOCSFEATURE(len), tmp);
+}
+
+static int hid_get_feature(int fd, uint8_t report_id, uint8_t *buf, size_t len)
+{
+    memset(buf, 0, len);
+    buf[0] = report_id;
+    return ioctl(fd, HIDIOCGFEATURE(len), buf);
+}
+
+/* Send 24 zones using the 3-packet 0x08 0xF8 stream (works on BOTH stock & GPLv3 firmware!) */
+static int send_24_zones_stream(int fd, const uint8_t rgb[CHIMERA_RGB_ZONES][3])
+{
+    static const uint8_t bases[3]  = { 0, 9, 18 };
+    static const uint8_t counts[3] = { 9, 9,  6 };
+
+    for (int pkt = 0; pkt < 3; pkt++) {
+        uint8_t buf[REPORT_VENDOR_TOTAL_LEN];
+        memset(buf, 0, sizeof(buf));
+        buf[0] = REPORT_ID_VENDOR;
+        buf[1] = CMD08_STOCK_ZONE_STREAM;
+        buf[2] = CMD08_STOCK_ZONE_SUB;
+        buf[3] = (uint8_t)(pkt + 1);
+        for (uint8_t i = 0; i < counts[pkt]; i++) {
+            uint8_t z = (uint8_t)(bases[pkt] + i);
+            buf[6 + i * 3 + 0] = rgb[z][0];
+            buf[6 + i * 3 + 1] = rgb[z][1];
+            buf[6 + i * 3 + 2] = rgb[z][2];
+        }
+        if (hid_set_feature(fd, buf, sizeof(buf)) < 0) {
+            perror("HIDIOCSFEATURE(0x08 zone stream)");
+            return -1;
+        }
+        usleep(2000);
+    }
+    return 0;
+}
+
+static int cmd_info(int fd, const char *devpath)
+{
+    char raw_name[128] = {0};
+    ioctl(fd, HIDIOCGRAWNAME(sizeof(raw_name) - 1), raw_name);
+
+    uint8_t rx[REPORT_VENDOR_TOTAL_LEN];
+    if (hid_get_feature(fd, REPORT_ID_VENDOR, rx, sizeof(rx)) < 0) {
+        perror("HIDIOCGFEATURE(0x08)");
+        return 1;
+    }
+
+    bool is_gpl = (rx[13] & STATUS_FLAG_GPL_FIRMWARE) != 0 &&
+                  memcmp(&rx[14], "GPLv3", 5) == 0;
+
+    printf("Device Path : %s\n", devpath);
+    printf("USB Name    : %s (VID:PID %04x:%04x)\n", raw_name, CHIMERA_VID, CHIMERA_PID);
+    printf("Signature   : %02X %02X | RGB Zones: %u\n", rx[1], rx[2], rx[3]);
+    if (is_gpl) {
+        printf("Firmware    : Chimera KM7 Open-Source GPLv3 v%u.%u\n", rx[4], rx[5]);
+        printf("RGB Mode    : %s (%u) | Brightness: %u/4 | Speed: %u/4\n",
+               mode_to_str(rx[6]), rx[6], rx[7], rx[8]);
+        printf("Static RGB  : #%02X%02X%02X (preset %u)%s\n",
+               rx[10], rx[11], rx[12], rx[9],
+               (rx[13] & STATUS_FLAG_LED_MUTED) ? " [MUTED]" : "");
+        printf("Toggles     : Win-Lock=%s, WASD-Swap=%s, Mouse-KA=%s, NumLock-KA=%s\n",
+               (rx[13] & STATUS_FLAG_WIN_LOCK) ? "ON" : "off",
+               (rx[13] & STATUS_FLAG_WASD_SWAP) ? "ON" : "off",
+               (rx[13] & STATUS_FLAG_MOUSE_KA) ? "ON" : "off",
+               (rx[13] & STATUS_FLAG_NUMLOCK_KA) ? "ON" : "off");
+        printf("EEPROM      : %s (SaveCount=%u, DirtyMask=0x%02X, EditZone=Z%u)\n",
+               rx[20] ? "UNSAVED CHANGES (Press Fn+S or run 'save')"
+                      : (rx[19] ? "SAVED" : "FACTORY_DEFAULT (Press Fn+S or run 'save')"),
+               rx[19], rx[20], rx[21]);
+
+        uint8_t kq[REPORT_VENDOR_TOTAL_LEN] = {0};
+        uint8_t krx[REPORT_VENDOR_TOTAL_LEN] = {0};
+        kq[0] = REPORT_ID_VENDOR;
+        kq[1] = CMD08_GPL_GET_KEEPAWAKE;
+        if (hid_set_feature(fd, kq, sizeof(kq)) >= 0 &&
+            hid_get_feature(fd, REPORT_ID_VENDOR, krx, sizeof(krx)) >= 0 &&
+            krx[1] == CMD08_GPL_GET_KEEPAWAKE) {
+            uint16_t mint  = (uint16_t)krx[3] | ((uint16_t)krx[4] << 8);
+            uint16_t mstep = (uint16_t)krx[5] | ((uint16_t)krx[21] << 8);
+            uint16_t nint  = (uint16_t)krx[10] | ((uint16_t)krx[11] << 8);
+            uint16_t mcd   = (uint16_t)krx[16] | ((uint16_t)krx[17] << 8);
+            uint16_t ncd   = (uint16_t)krx[18] | ((uint16_t)krx[19] << 8);
+            printf("Keep-Awake  : BootDemo=%s | Mouse=%s (%us, step=%upx, Z%u #%02X%02X%02X, next=%us) | NumLock=%s (%us, Z%u #%02X%02X%02X, next=%us)\n",
+                   (krx[2] & KA_FLAG_BOOT_DEMO) ? "ON" : "off",
+                   (krx[2] & KA_FLAG_MOUSE_EN) ? "ON" : "off",
+                   mint, mstep, krx[6], krx[7], krx[8], krx[9], mcd,
+                   (krx[2] & KA_FLAG_NUMLOCK_EN) ? "ON" : "off",
+                   nint, krx[12], krx[13], krx[14], krx[15], ncd);
+        }
+
+        printf("Live Zones  :");
+        for (uint8_t start = 0; start < CHIMERA_RGB_ZONES; start = (uint8_t)(start + 9u)) {
+            uint8_t q[REPORT_VENDOR_TOTAL_LEN] = {0};
+            q[0] = REPORT_ID_VENDOR;
+            q[1] = CMD08_GPL_READ_ZONES;
+            q[2] = start;
+            if (hid_set_feature(fd, q, sizeof(q)) >= 0 &&
+                hid_get_feature(fd, REPORT_ID_VENDOR, rx, sizeof(rx)) >= 0 &&
+                rx[1] == CMD08_GPL_READ_ZONES) {
+                for (uint8_t i = 0; i < rx[3]; i++) {
+                    uint8_t z = (uint8_t)(rx[2] + i);
+                    if (z % 6 == 0) printf("\n  ");
+                    printf("Z%02u:#%02X%02X%02X  ",
+                           z, rx[4 + i * 3], rx[5 + i * 3], rx[6 + i * 3]);
+                }
+            }
+        }
+        printf("\n");
+    } else {
+        printf("Firmware    : Stock Sino Wealth / BY Tech OEM\n");
+    }
+    return 0;
+}
+
+static int cmd_keymap_dump(int fd)
+{
+    printf("Slot  Col(Pin)  Row(Pin)   Raw Bytes       Binding\n");
+    printf("----  --------  --------   -----------     ----------------\n");
+
+    for (uint8_t start = 0; start < CHIMERA_KEYMAP_SLOTS; start = (uint8_t)(start + 7u)) {
+        uint8_t q[REPORT_VENDOR_TOTAL_LEN] = {0};
+        uint8_t rx[REPORT_VENDOR_TOTAL_LEN] = {0};
+        q[0] = REPORT_ID_VENDOR;
+        q[1] = CMD08_GPL_READ_KEYMAP;
+        q[2] = start;
+        if (hid_set_feature(fd, q, sizeof(q)) < 0 ||
+            hid_get_feature(fd, REPORT_ID_VENDOR, rx, sizeof(rx)) < 0) {
+            perror("Keymap HID query failed");
+            return 1;
+        }
+        if (rx[1] != CMD08_GPL_READ_KEYMAP) {
+            fprintf(stderr, "Error: Keymap read not supported (stock firmware currently active).\n");
+            return 1;
+        }
+        for (uint8_t i = 0; i < rx[3]; i++) {
+            uint8_t slot = (uint8_t)(rx[2] + i);
+            uint8_t col  = (uint8_t)(slot / 6u);
+            uint8_t row  = (uint8_t)(slot % 6u);
+            const uint8_t *e = &rx[4 + i * 4];
+            char tmp[32];
+            const char *label = (slot == CHIMERA_SLOT_FN)
+                                ? "FN (Hardware Layer)"
+                                : lookup_key_label(e[1], e[2], tmp, sizeof(tmp));
+            if (slot == CHIMERA_SLOT_FN || e[0] || e[1] || e[2] || e[3]) {
+                printf("%3u   %2u (%s)  %u (%s)   %02X %02X %02X %02X     %s\n",
+                       slot, col, k_col_pins[col], row, k_row_pins[row],
+                       e[0], e[1], e[2], e[3], label);
+            }
+        }
+    }
+    return 0;
+}
+
+static int find_slot_by_key(int fd, uint8_t mod, uint8_t code)
+{
+    for (uint8_t start = 0; start < CHIMERA_KEYMAP_SLOTS; start = (uint8_t)(start + 7u)) {
+        uint8_t q[REPORT_VENDOR_TOTAL_LEN] = {0};
+        uint8_t rx[REPORT_VENDOR_TOTAL_LEN] = {0};
+        q[0] = REPORT_ID_VENDOR;
+        q[1] = CMD08_GPL_READ_KEYMAP;
+        q[2] = start;
+        if (hid_set_feature(fd, q, sizeof(q)) < 0 ||
+            hid_get_feature(fd, REPORT_ID_VENDOR, rx, sizeof(rx)) < 0 ||
+            rx[1] != CMD08_GPL_READ_KEYMAP) {
+            return -1;
+        }
+        for (uint8_t i = 0; i < rx[3]; i++) {
+            uint8_t slot = (uint8_t)(rx[2] + i);
+            const uint8_t *e = &rx[4 + i * 4];
+            if (slot != CHIMERA_SLOT_FN && e[1] == mod && e[2] == code) {
+                return (int)slot;
+            }
+        }
+    }
+    return -1;
+}
+
+static void print_usage(const char *prog)
+{
+    printf(
+        "chimera-km7-ctl v2.2 (GPLv3) — Linux Control CLI for iBUYPOWER Chimera KM7 (3402:0301)\n\n"
+        "Usage:\n"
+        "  %s info\n"
+        "  %s rgb mode <off|wave|static|breathe|spectrum|custom> [--brightness 0..4] [--speed 0..4] [--color RRGGBB] [--save]\n"
+        "  %s rgb color <RRGGBB>\n"
+        "  %s rgb zone <0..23|all> <RRGGBB>\n"
+        "  %s rgb gradient <RRGGBB_start> <RRGGBB_end>\n"
+        "  %s rgb hw\n"
+        "  %s keepawake status\n"
+        "  %s keepawake set [--mouse on|off] [--boot-demo on|off] [--mouse-interval SEC] [--mouse-step 1..1000]\n"
+        "                   [--mouse-zone 0..23] [--mouse-color RRGGBB] [--numlock on|off]\n"
+        "                   [--numlock-interval SEC] [--numlock-zone 0..23] [--numlock-color RRGGBB] [--save]\n"
+        "  %s keepawake <demo|pulse-mouse|pulse-numlock|type-config|type-guide>\n"
+        "  %s keymap dump\n"
+        "  %s keymap set <slot_0..125|FROM_KEY> <TO_KEY>\n"
+        "  %s save               (Explicitly save all live settings & keymap to EEPROM, same as Fn+S)\n"
+        "  %s reload             (Reload last saved profile from EEPROM, same as Fn+R)\n"
+        "  %s reset [--save]     (Reset defaults in RAM; add --save to write defaults to EEPROM)\n"
+        "  %s type-config        (Have keyboard type out live config as text, same as Fn+P)\n"
+        "  %s type-guide         (Have keyboard type out Quick Guide as text, same as Fn+H)\n"
+        "  %s bootloader\n",
+        prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 2 || !strcmp(argv[1], "-h") || !strcmp(argv[1], "--help")) {
+        print_usage(argv[0]);
+        return 0;
+    }
+    if (!strcmp(argv[1], "-V") || !strcmp(argv[1], "--version")) {
+        printf("chimera-km7-ctl 2.2 (GNU GPLv3+)\n");
+        return 0;
+    }
+
+    char devpath[300] = {0};
+    int fd = open_chimera_hidraw(devpath, sizeof(devpath));
+    if (fd < 0) {
+        return 1;
+    }
+
+    int rc = 0;
+
+    if (!strcmp(argv[1], "info")) {
+        rc = cmd_info(fd, devpath);
+    } else if (!strcmp(argv[1], "rgb") && argc >= 3) {
+        if (!strcmp(argv[2], "hw")) {
+            uint8_t buf[REPORT_VENDOR_TOTAL_LEN] = {0};
+            buf[0] = REPORT_ID_VENDOR;
+            buf[1] = CMD08_STOCK_SW_MODE;
+            buf[2] = CMD08_STOCK_SW_SUB;
+            buf[3] = 1u;
+            if (hid_set_feature(fd, buf, sizeof(buf)) < 0) {
+                perror("HIDIOCSFEATURE");
+                rc = 1;
+            } else {
+                printf("Switched RGB back to onboard hardware animation mode.\n");
+            }
+        } else if (!strcmp(argv[2], "color") && argc >= 4) {
+            uint8_t r, g, b;
+            if (!parse_hex_rgb(argv[3], &r, &g, &b)) {
+                fprintf(stderr, "Invalid hex color '%s' (expected RRGGBB).\n", argv[3]);
+                rc = 1;
+            } else {
+                uint8_t zones[CHIMERA_RGB_ZONES][3];
+                for (size_t i = 0; i < CHIMERA_RGB_ZONES; i++) {
+                    zones[i][0] = r;
+                    zones[i][1] = g;
+                    zones[i][2] = b;
+                }
+                rc = send_24_zones_stream(fd, zones) < 0 ? 1 : 0;
+                if (!rc) printf("Set all 24 RGB zones to #%02X%02X%02X.\n", r, g, b);
+            }
+        } else if (!strcmp(argv[2], "gradient") && argc >= 5) {
+            uint8_t r1, g1, b1, r2, g2, b2;
+            if (!parse_hex_rgb(argv[3], &r1, &g1, &b1) || !parse_hex_rgb(argv[4], &r2, &g2, &b2)) {
+                fprintf(stderr, "Invalid gradient colors (expected RRGGBB RRGGBB).\n");
+                rc = 1;
+            } else {
+                uint8_t zones[CHIMERA_RGB_ZONES][3];
+                for (int i = 0; i < (int)CHIMERA_RGB_ZONES; i++) {
+                    zones[i][0] = (uint8_t)(r1 + ((int)r2 - (int)r1) * i / ((int)CHIMERA_RGB_ZONES - 1));
+                    zones[i][1] = (uint8_t)(g1 + ((int)g2 - (int)g1) * i / ((int)CHIMERA_RGB_ZONES - 1));
+                    zones[i][2] = (uint8_t)(b1 + ((int)b2 - (int)b1) * i / ((int)CHIMERA_RGB_ZONES - 1));
+                }
+                rc = send_24_zones_stream(fd, zones) < 0 ? 1 : 0;
+                if (!rc) printf("Applied 24-zone gradient #%02X%02X%02X -> #%02X%02X%02X.\n", r1, g1, b1, r2, g2, b2);
+            }
+        } else if (!strcmp(argv[2], "zone") && argc >= 5) {
+            uint8_t r, g, b;
+            uint8_t z = 0xFFu;
+            if (strcasecmp(argv[3], "all") != 0) {
+                int zv = atoi(argv[3]);
+                if (zv < 0 || zv >= (int)CHIMERA_RGB_ZONES) {
+                    fprintf(stderr, "Zone index must be 0..23 or 'all'.\n");
+                    close(fd);
+                    return 1;
+                }
+                z = (uint8_t)zv;
+            }
+            if (!parse_hex_rgb(argv[4], &r, &g, &b)) {
+                fprintf(stderr, "Invalid hex color '%s' (expected RRGGBB).\n", argv[4]);
+                rc = 1;
+            } else {
+                uint8_t buf[REPORT_VENDOR_TOTAL_LEN] = {0};
+                buf[0] = REPORT_ID_VENDOR;
+                buf[1] = CMD08_GPL_SET_ZONE;
+                buf[2] = z;
+                buf[3] = r;
+                buf[4] = g;
+                buf[5] = b;
+                buf[6] = 1u;
+                if (hid_set_feature(fd, buf, sizeof(buf)) < 0) {
+                    perror("HIDIOCSFEATURE");
+                    rc = 1;
+                } else {
+                    printf("Set zone %s to #%02X%02X%02X.\n", argv[3], r, g, b);
+                }
+            }
+        } else if (!strcmp(argv[2], "mode") && argc >= 4) {
+            int mode = parse_mode(argv[3]);
+            if (mode < 0) {
+                fprintf(stderr, "Unknown mode '%s'.\n", argv[3]);
+                close(fd);
+                return 1;
+            }
+            /* Read current defaults first so unspecified fields are preserved */
+            uint8_t cur[REPORT_VENDOR_TOTAL_LEN] = {0};
+            uint8_t br = 4u, spd = 2u, r = 0u, g = 255u, b = 220u, cidx = 4u, save = 0u;
+            if (hid_get_feature(fd, REPORT_ID_VENDOR, cur, sizeof(cur)) >= 0 &&
+                (cur[13] & STATUS_FLAG_GPL_FIRMWARE)) {
+                br   = cur[7];
+                spd  = cur[8];
+                cidx = cur[9];
+                r    = cur[10];
+                g    = cur[11];
+                b    = cur[12];
+            }
+            for (int i = 4; i < argc; i++) {
+                if (!strcmp(argv[i], "--brightness") && i + 1 < argc) {
+                    br = (uint8_t)atoi(argv[++i]);
+                } else if (!strcmp(argv[i], "--speed") && i + 1 < argc) {
+                    spd = (uint8_t)atoi(argv[++i]);
+                } else if (!strcmp(argv[i], "--color") && i + 1 < argc) {
+                    if (!parse_hex_rgb(argv[++i], &r, &g, &b)) {
+                        fprintf(stderr, "Invalid --color RRGGBB.\n");
+                        close(fd);
+                        return 1;
+                    }
+                } else if (!strcmp(argv[i], "--save")) {
+                    save = 1u;
+                }
+            }
+            uint8_t buf[REPORT_VENDOR_TOTAL_LEN] = {0};
+            buf[0] = REPORT_ID_VENDOR;
+            buf[1] = CMD08_GPL_SET_RGB;
+            buf[2] = (uint8_t)mode;
+            buf[3] = br;
+            buf[4] = spd;
+            buf[5] = r;
+            buf[6] = g;
+            buf[7] = b;
+            buf[8] = cidx;
+            buf[9] = save;
+            if (hid_set_feature(fd, buf, sizeof(buf)) < 0) {
+                perror("HIDIOCSFEATURE");
+                rc = 1;
+            } else {
+                printf("RGB mode='%s' brightness=%u/4 speed=%u/4 color=#%02X%02X%02X%s\n",
+                       mode_to_str((uint8_t)mode), br, spd, r, g, b,
+                       save ? " (saved to flash)" : "");
+            }
+        } else {
+            print_usage(argv[0]);
+            rc = 1;
+        }
+    } else if (!strcmp(argv[1], "keepawake") && argc >= 3) {
+        if (!strcmp(argv[2], "status")) {
+            rc = cmd_info(fd, devpath);
+        } else if (!strcmp(argv[2], "demo") || !strcmp(argv[2], "pulse-mouse") ||
+                   !strcmp(argv[2], "pulse-numlock") || !strcmp(argv[2], "type-config") ||
+                   !strcmp(argv[2], "type-guide")) {
+            uint8_t act = !strcmp(argv[2], "demo") ? KA_TRIGGER_DEMO
+                        : !strcmp(argv[2], "pulse-mouse") ? KA_TRIGGER_MOUSE_PULSE
+                        : !strcmp(argv[2], "pulse-numlock") ? KA_TRIGGER_NUMLOCK_PULSE
+                        : !strcmp(argv[2], "type-config") ? KA_TRIGGER_TYPE_CONFIG
+                        : KA_TRIGGER_TYPE_GUIDE;
+            uint8_t buf[REPORT_VENDOR_TOTAL_LEN] = {0};
+            buf[0] = REPORT_ID_VENDOR;
+            buf[1] = CMD08_GPL_TRIGGER_KA;
+            buf[2] = act;
+            if (hid_set_feature(fd, buf, sizeof(buf)) < 0) {
+                perror("HIDIOCSFEATURE");
+                rc = 1;
+            } else {
+                printf("Triggered action: %s\n", argv[2]);
+            }
+        } else if (!strcmp(argv[2], "set")) {
+            uint8_t q[REPORT_VENDOR_TOTAL_LEN] = {0};
+            uint8_t cur[REPORT_VENDOR_TOTAL_LEN] = {0};
+            q[0] = REPORT_ID_VENDOR;
+            q[1] = CMD08_GPL_GET_KEEPAWAKE;
+            if (hid_set_feature(fd, q, sizeof(q)) < 0 ||
+                hid_get_feature(fd, REPORT_ID_VENDOR, cur, sizeof(cur)) < 0 ||
+                cur[1] != CMD08_GPL_GET_KEEPAWAKE) {
+                fprintf(stderr, "Error: Keep-awake query unsupported (flash GPLv3 firmware first).\n");
+                close(fd);
+                return 1;
+            }
+            uint8_t flags  = cur[2];
+            uint16_t mint  = (uint16_t)cur[3] | ((uint16_t)cur[4] << 8);
+            uint16_t mstep = (uint16_t)cur[5] | ((uint16_t)cur[21] << 8);
+            uint8_t mzone  = cur[6], mr = cur[7], mg = cur[8], mb = cur[9];
+            uint16_t nint  = (uint16_t)cur[10] | ((uint16_t)cur[11] << 8);
+            uint8_t nzone  = cur[12], nr = cur[13], ng = cur[14], nb = cur[15];
+            uint8_t save   = 0u;
+
+            for (int i = 3; i < argc; i++) {
+                if (!strcmp(argv[i], "--mouse") && i + 1 < argc) {
+                    const char *v = argv[++i];
+                    if (!strcasecmp(v, "on") || !strcmp(v, "1")) flags |= KA_FLAG_MOUSE_EN;
+                    else flags &= (uint8_t)~KA_FLAG_MOUSE_EN;
+                } else if (!strcmp(argv[i], "--boot-demo") && i + 1 < argc) {
+                    const char *v = argv[++i];
+                    if (!strcasecmp(v, "on") || !strcmp(v, "1")) flags |= KA_FLAG_BOOT_DEMO;
+                    else flags &= (uint8_t)~KA_FLAG_BOOT_DEMO;
+                } else if (!strcmp(argv[i], "--mouse-interval") && i + 1 < argc) {
+                    mint = (uint16_t)atoi(argv[++i]);
+                } else if (!strcmp(argv[i], "--mouse-step") && i + 1 < argc) {
+                    int sv = atoi(argv[++i]);
+                    if (sv < 1) sv = 1;
+                    if (sv > (int)MOUSE_STEP_MAX_PX) sv = (int)MOUSE_STEP_MAX_PX;
+                    mstep = (uint16_t)sv;
+                } else if (!strcmp(argv[i], "--mouse-zone") && i + 1 < argc) {
+                    mzone = (uint8_t)atoi(argv[++i]);
+                } else if (!strcmp(argv[i], "--mouse-color") && i + 1 < argc) {
+                    if (!parse_hex_rgb(argv[++i], &mr, &mg, &mb)) {
+                        fprintf(stderr, "Invalid --mouse-color RRGGBB.\n");
+                        close(fd);
+                        return 1;
+                    }
+                } else if (!strcmp(argv[i], "--numlock") && i + 1 < argc) {
+                    const char *v = argv[++i];
+                    if (!strcasecmp(v, "on") || !strcmp(v, "1")) flags |= KA_FLAG_NUMLOCK_EN;
+                    else flags &= (uint8_t)~KA_FLAG_NUMLOCK_EN;
+                } else if (!strcmp(argv[i], "--numlock-interval") && i + 1 < argc) {
+                    nint = (uint16_t)atoi(argv[++i]);
+                } else if (!strcmp(argv[i], "--numlock-zone") && i + 1 < argc) {
+                    nzone = (uint8_t)atoi(argv[++i]);
+                } else if (!strcmp(argv[i], "--numlock-color") && i + 1 < argc) {
+                    if (!parse_hex_rgb(argv[++i], &nr, &ng, &nb)) {
+                        fprintf(stderr, "Invalid --numlock-color RRGGBB.\n");
+                        close(fd);
+                        return 1;
+                    }
+                } else if (!strcmp(argv[i], "--save")) {
+                    save = 1u;
+                } else {
+                    fprintf(stderr, "Unknown option '%s'.\n", argv[i]);
+                    close(fd);
+                    return 1;
+                }
+            }
+
+            uint8_t tx[REPORT_VENDOR_TOTAL_LEN] = {0};
+            tx[0]  = REPORT_ID_VENDOR;
+            tx[1]  = CMD08_GPL_SET_KEEPAWAKE;
+            tx[2]  = flags;
+            tx[3]  = (uint8_t)(mint & 0xFFu);
+            tx[4]  = (uint8_t)(mint >> 8);
+            tx[5]  = (uint8_t)(mstep & 0xFFu);
+            tx[6]  = mzone;
+            tx[7]  = mr;
+            tx[8]  = mg;
+            tx[9]  = mb;
+            tx[10] = (uint8_t)(nint & 0xFFu);
+            tx[11] = (uint8_t)(nint >> 8);
+            tx[12] = nzone;
+            tx[13] = nr;
+            tx[14] = ng;
+            tx[15] = nb;
+            tx[16] = save;
+            tx[21] = (uint8_t)(mstep >> 8);
+
+            if (hid_set_feature(fd, tx, sizeof(tx)) < 0) {
+                perror("HIDIOCSFEATURE");
+                rc = 1;
+            } else {
+                printf("Updated keep-awake: Mouse=%s (%us, %upx, Z%u #%02X%02X%02X) | BootDemo=%s | NumLock=%s (%us, Z%u #%02X%02X%02X)%s\n",
+                       (flags & KA_FLAG_MOUSE_EN) ? "ON" : "off", mint, mstep, mzone, mr, mg, mb,
+                       (flags & KA_FLAG_BOOT_DEMO) ? "ON" : "off",
+                       (flags & KA_FLAG_NUMLOCK_EN) ? "ON" : "off", nint, nzone, nr, ng, nb,
+                       save ? " (saved to EEPROM)" : " (live in RAM; run 'save' or press Fn+S to persist)");
+            }
+        } else {
+            print_usage(argv[0]);
+            rc = 1;
+        }
+    } else if (!strcmp(argv[1], "keymap") && argc >= 3) {
+        if (!strcmp(argv[2], "dump")) {
+            rc = cmd_keymap_dump(fd);
+        } else if (!strcmp(argv[2], "set") && argc >= 5) {
+            int slot = -1;
+            char *end = NULL;
+            long sv = strtol(argv[3], &end, 10);
+            if (end && *end == '\0' && sv >= 0 && sv < (long)CHIMERA_KEYMAP_SLOTS) {
+                slot = (int)sv;
+            } else {
+                uint8_t fmod = 0, fcode = 0;
+                if (parse_key_spec(argv[3], &fmod, &fcode)) {
+                    slot = find_slot_by_key(fd, fmod, fcode);
+                }
+            }
+            if (slot < 0 || slot == (int)CHIMERA_SLOT_FN) {
+                fprintf(stderr, "Error: Could not resolve mutable matrix slot '%s'.\n", argv[3]);
+                close(fd);
+                return 1;
+            }
+            uint8_t tmod = 0, tcode = 0;
+            if (!parse_key_spec(argv[4], &tmod, &tcode)) {
+                fprintf(stderr, "Error: Unknown target key '%s'.\n", argv[4]);
+                close(fd);
+                return 1;
+            }
+            uint8_t buf[REPORT_VENDOR_TOTAL_LEN] = {0};
+            buf[0] = REPORT_ID_VENDOR;
+            buf[1] = CMD08_GPL_WRITE_KEY;
+            buf[2] = (uint8_t)slot;
+            buf[3] = 0u;
+            buf[4] = tmod;
+            buf[5] = tcode;
+            buf[6] = 0u;
+            if (hid_set_feature(fd, buf, sizeof(buf)) < 0) {
+                perror("HIDIOCSFEATURE");
+                rc = 1;
+            } else {
+                char tmp[32];
+                printf("Remapped slot %d (col %d %s, row %d %s) -> %s (mod=0x%02X, code=0x%02X).\n",
+                       slot, slot / 6, k_col_pins[slot / 6], slot % 6, k_row_pins[slot % 6],
+                       lookup_key_label(tmod, tcode, tmp, sizeof(tmp)), tmod, tcode);
+            }
+        } else {
+            print_usage(argv[0]);
+            rc = 1;
+        }
+    } else if (!strcmp(argv[1], "save")) {
+        uint8_t buf[REPORT_VENDOR_TOTAL_LEN] = {0};
+        buf[0] = REPORT_ID_VENDOR;
+        buf[1] = CMD08_GPL_FLASH_OP;
+        buf[2] = FLASH_OP_SAVE_ALL;
+        if (hid_set_feature(fd, buf, sizeof(buf)) < 0) {
+            perror("HIDIOCSFEATURE");
+            rc = 1;
+        } else {
+            printf("Saved all live settings, 24-zone RGB, and keymap to SH68F903A EEPROM.\n");
+        }
+    } else if (!strcmp(argv[1], "reload")) {
+        uint8_t buf[REPORT_VENDOR_TOTAL_LEN] = {0};
+        buf[0] = REPORT_ID_VENDOR;
+        buf[1] = CMD08_GPL_FLASH_OP;
+        buf[2] = FLASH_OP_RELOAD_EEPROM;
+        if (hid_set_feature(fd, buf, sizeof(buf)) < 0) {
+            perror("HIDIOCSFEATURE");
+            rc = 1;
+        } else {
+            printf("Reloaded saved profile from SH68F903A EEPROM.\n");
+        }
+    } else if (!strcmp(argv[1], "reset")) {
+        uint8_t save = (argc >= 3 && !strcmp(argv[2], "--save")) ? 1u : 0u;
+        uint8_t buf[REPORT_VENDOR_TOTAL_LEN] = {0};
+        buf[0] = REPORT_ID_VENDOR;
+        buf[1] = CMD08_GPL_FLASH_OP;
+        buf[2] = FLASH_OP_RESET_DEFAULTS;
+        buf[3] = save;
+        if (hid_set_feature(fd, buf, sizeof(buf)) < 0) {
+            perror("HIDIOCSFEATURE");
+            rc = 1;
+        } else {
+            printf("Restored factory default keymap and settings%s.\n",
+                   save ? " (and saved to EEPROM)" : " (live in RAM; run 'save' or press Fn+S to persist)");
+        }
+    } else if (!strcmp(argv[1], "type-config") || !strcmp(argv[1], "type-guide")) {
+        uint8_t buf[REPORT_VENDOR_TOTAL_LEN] = {0};
+        buf[0] = REPORT_ID_VENDOR;
+        buf[1] = CMD08_GPL_TRIGGER_KA;
+        buf[2] = !strcmp(argv[1], "type-config") ? KA_TRIGGER_TYPE_CONFIG : KA_TRIGGER_TYPE_GUIDE;
+        if (hid_set_feature(fd, buf, sizeof(buf)) < 0) {
+            perror("HIDIOCSFEATURE");
+            rc = 1;
+        } else {
+            printf("Keyboard is now typing out %s into the focused window (press Esc to cancel).\n",
+                   !strcmp(argv[1], "type-config") ? "Live Configuration" : "Quick Guide");
+        }
+    } else if (!strcmp(argv[1], "bootloader")) {
+        uint8_t buf[REPORT_ISP_TOTAL_LEN] = { REPORT_ID_ISP, ISP_CMD_ENTER_BOOTLOADER, 0, 0, 0, 0 };
+        printf("Sending ISP bootloader jump command [0x05, 0x75]...\n");
+        if (hid_set_feature(fd, buf, sizeof(buf)) < 0 && errno != EPIPE && errno != ENODEV && errno != ESHUTDOWN) {
+            perror("HIDIOCSFEATURE(0x05)");
+            rc = 1;
+        }
+    } else {
+        print_usage(argv[0]);
+        rc = 1;
+    }
+
+    close(fd);
+    return rc;
+}

@@ -1,0 +1,1084 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chimera KM7 GPLv3 Firmware v2.2 — Interactive Configurator &amp; User Guide</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --panel-2: #1f2630;
+    --border: #30363d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #00e5ff;
+    --green: #2ea043;
+    --green-hi: #3fb950;
+    --amber: #d29922;
+    --magenta: #ff2eb2;
+    --purple: #a371f7;
+    --danger: #f85149;
+    --radius: 10px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.5;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 20px; }
+
+  header {
+    background: linear-gradient(135deg, #141b26 0%, #1a1429 100%);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px 24px;
+    margin-bottom: 18px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  header h1 { margin: 0 0 4px 0; font-size: 1.45rem; }
+  header .sub { color: var(--muted); font-size: 0.92rem; }
+  .top-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+  button, .btn {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 8px 13px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    font-family: inherit;
+  }
+  button:hover { border-color: var(--accent); background: #263040; }
+  button.primary { background: #007799; border-color: var(--accent); color: #fff; }
+  button.primary:hover { background: #0095bf; }
+  button.save-btn { background: #1f6f34; border-color: var(--green-hi); color: #fff; }
+  button.save-btn:hover { background: #298a42; }
+  button.warn-btn { background: #5a3e0c; border-color: var(--amber); color: #ffd980; }
+  button.danger-btn { background: #491a1c; border-color: var(--danger); color: #ffb3b0; }
+
+  .status-bar {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 16px;
+    margin-bottom: 18px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.9rem;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+  }
+  .pill.saved { border-color: var(--green-hi); color: #7ee787; background: rgba(46,160,67,0.15); }
+  .pill.unsaved { border-color: var(--amber); color: #f2cc60; background: rgba(210,153,34,0.16); }
+  .pill.offline { border-color: var(--muted); color: var(--muted); }
+
+  .section {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+    margin-bottom: 18px;
+  }
+  .section h2 {
+    margin: 0 0 12px 0;
+    font-size: 1.12rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* 24-Zone LED Strip */
+  .zone-strip {
+    display: grid;
+    grid-template-columns: repeat(24, 1fr);
+    gap: 5px;
+    margin: 10px 0 12px 0;
+  }
+  @media (max-width: 820px) {
+    .zone-strip { grid-template-columns: repeat(12, 1fr); }
+  }
+  .zone-tile {
+    height: 40px;
+    border-radius: 6px;
+    border: 2px solid rgba(255,255,255,0.2);
+    cursor: pointer;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.68rem;
+    font-family: var(--mono);
+    font-weight: 700;
+    text-shadow: 0 1px 3px #000, 0 0 4px #000;
+    user-select: none;
+  }
+  .zone-tile.selected { border-color: #fff; box-shadow: 0 0 10px var(--accent); transform: translateY(-2px); }
+  .zone-badge {
+    font-size: 0.58rem;
+    padding: 0 3px;
+    border-radius: 3px;
+    background: rgba(0,0,0,0.65);
+    line-height: 1.15;
+  }
+
+  /* Visual 104-Key Keyboard */
+  .kb-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .kb-filter.active { background: #007799; border-color: var(--accent); color: #fff; }
+  .kb-scroll { overflow-x: auto; padding-bottom: 6px; }
+  .kb-board {
+    min-width: 960px;
+    background: #0a0d12;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .kb-row { display: flex; gap: 5px; }
+  .kb-gap { width: 14px; flex-shrink: 0; }
+  .key {
+    height: 44px;
+    min-width: 40px;
+    flex: 1;
+    background: #1a2029;
+    border: 1px solid #2e3744;
+    border-bottom-width: 3px;
+    border-radius: 6px;
+    padding: 3px 5px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    cursor: pointer;
+    user-select: none;
+    transition: all 0.12s ease;
+    position: relative;
+  }
+  .key:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .key.selected { outline: 2px solid #fff; }
+  .key .k-top { font-size: 0.72rem; font-weight: 700; color: #dbe3ec; }
+  .key .k-fn { font-size: 0.61rem; font-weight: 700; line-height: 1.1; color: var(--accent); }
+  .key.cat-eeprom { background: #132a1c; border-color: #2ea043; }
+  .key.cat-eeprom .k-fn { color: #7ee787; }
+  .key.cat-typer { background: #261a38; border-color: #a371f7; }
+  .key.cat-typer .k-fn { color: #d2a8ff; }
+  .key.cat-mouse { background: #2b1426; border-color: #ff2eb2; }
+  .key.cat-mouse .k-fn { color: #ff8ad4; }
+  .key.cat-numlock { background: #2b2110; border-color: #d29922; }
+  .key.cat-numlock .k-fn { color: #f2cc60; }
+  .key.cat-rgb { background: #102630; border-color: #00e5ff; }
+  .key.cat-rgb .k-fn { color: #79f2ff; }
+  .key.cat-sys { background: #2c1618; border-color: #f85149; }
+  .key.cat-sys .k-fn { color: #ffa198; }
+  .key.fn-key { background: #004d66; border-color: var(--accent); }
+  .key.dimmed { opacity: 0.28; }
+
+  .key-detail {
+    margin-top: 10px;
+    padding: 10px 14px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.9rem;
+  }
+
+  /* 3-Column Config Cards */
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+    gap: 16px;
+    margin-bottom: 18px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .card h3 { margin: 0 0 4px 0; font-size: 1.04rem; }
+  .field {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 0.88rem;
+  }
+  .field label { color: #c9d1d9; }
+  input[type="number"], input[type="text"], select {
+    background: #0d1117;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 0.88rem;
+    font-family: var(--mono);
+  }
+  input[type="color"] {
+    width: 42px;
+    height: 30px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: transparent;
+    cursor: pointer;
+    padding: 0;
+  }
+  input[type="range"] { flex: 1; accent-color: var(--accent); }
+  .preset-row { display: flex; flex-wrap: wrap; gap: 5px; }
+  .preset-row button { padding: 4px 8px; font-size: 0.77rem; }
+  .card-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+
+  /* Command Generator */
+  .cmd-tabs { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+  .cmd-tab.active { background: #007799; border-color: var(--accent); color: #fff; }
+  pre.cmd-box {
+    background: #090c10;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 13px 15px;
+    font-family: var(--mono);
+    font-size: 0.84rem;
+    overflow-x: auto;
+    margin: 0;
+    color: #a5d6ff;
+    white-space: pre-wrap;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.87rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  th { color: var(--accent); background: rgba(255,255,255,0.02); }
+  code, kbd {
+    font-family: var(--mono);
+    background: #0d1117;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 1px 6px;
+    font-size: 0.82rem;
+  }
+  kbd { color: #79f2ff; border-bottom-width: 2px; }
+  .notice {
+    font-size: 0.84rem;
+    color: var(--muted);
+    background: rgba(0, 229, 255, 0.06);
+    border: 1px solid rgba(0, 229, 255, 0.25);
+    border-radius: 8px;
+    padding: 10px 13px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Chimera KM7 Open-Source GPLv3 Firmware <code>v2.2</code></h1>
+      <div class="sub">
+        USB <code>3402:0301</code> &bull; Sino Wealth <code>SH68F903A</code> &bull;
+        Explicit <kbd>Fn + S</kbd> EEPROM Save &bull; <code>1..1000 px</code> Mouse Keep-Awake &bull;
+        <kbd>Fn + P</kbd> / <kbd>Fn + H</kbd> Text Typer &bull;
+        <a href="https://github.com/siujacky/chimera_km7_gpl_firmware" target="_blank" rel="noopener">github.com/siujacky/chimera_km7_gpl_firmware</a>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="btnConnect" class="primary" onclick="connectWebHID()">Connect Keyboard (WebHID)</button>
+      <button class="save-btn" onclick="saveEEPROM()" title="Same as pressing Fn + S on the keyboard">Save to EEPROM (Fn+S)</button>
+      <button onclick="reloadEEPROM()" title="Same as pressing Fn + R on the keyboard">Reload Saved (Fn+R)</button>
+      <button onclick="triggerAction(4)" title="Types full live configuration into active editor (Fn + P)">Type Config (Fn+P)</button>
+      <button onclick="triggerAction(5)" title="Types Quick Guide into active editor (Fn + H)">Type Guide (Fn+H)</button>
+    </div>
+  </header>
+
+  <div class="status-bar">
+    <div>
+      <strong>Status:</strong>
+      <span id="connText">Offline Mode — Interactive Shortcut Explorer &amp; Command Builder ready</span>
+    </div>
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+      <span id="eepromPill" class="pill offline">EEPROM: Press Fn+S to Save</span>
+      <span id="fwPill" class="pill offline">FW v2.2</span>
+    </div>
+  </div>
+
+  <div id="webhidHint" class="notice" style="margin-bottom:18px;">
+    <strong>2 Ways to Use This Page:</strong>
+    (1) <strong>Direct Browser Control (WebHID):</strong> Open in Chrome, Edge, Brave, or Chromium via GitHub Pages HTTPS or <code>python3 gui/chimera_km7_ui.py --web</code> and click <strong>Connect Keyboard (WebHID)</strong>.
+    (2) <strong>Zero-Install Keyboard / CLI Mode (Any Browser, 100% Offline):</strong> Click any key or adjust any setting below to get the exact <strong>Onboard <kbd>Fn</kbd> Keys</strong> and copy-paste <strong>Windows / Linux Commands</strong>! Remember: tweaks stay in RAM until you press <kbd>Fn + S</kbd> (or click <strong>Save to EEPROM</strong>).
+  </div>
+
+  <!-- Interactive 24-Zone LED Bar & 104-Key Keyboard Explorer -->
+  <div class="section">
+    <h2>
+      <span>Interactive 104-Key <kbd>Fn</kbd> Shortcut Map &amp; 24-Zone RGB Preview</span>
+      <span style="font-size:0.82rem; color:var(--muted); font-weight:400;">Click any LED tile or keyboard key to inspect, preview, or remap</span>
+    </h2>
+
+    <div class="zone-strip" id="zoneStrip"></div>
+    <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:14px; font-size:0.84rem;">
+      <span>Selected Zone: <strong id="selZoneLbl">Z00</strong></span>
+      <input type="color" id="zoneColorPicker" value="#00ffdc" onchange="paintSelectedZone(this.value)">
+      <button onclick="paintSelectedZone(document.getElementById('zoneColorPicker').value)">Paint Selected Zone</button>
+      <button onclick="paintAllZones()">Fill All 24 Zones</button>
+      <button onclick="applyGradientZones()">Apply 24-Zone Gradient</button>
+      <span style="color:var(--muted); margin-left:auto;">(<kbd>M</kbd> = Mouse Move LED Zone, <kbd>N</kbd> = NumLock Flash LED Zone)</span>
+    </div>
+
+    <div class="kb-filters" id="kbFilters">
+      <button class="kb-filter active" onclick="setFilter('all', this)">All Fn Shortcuts</button>
+      <button class="kb-filter" onclick="setFilter('eeprom', this)">EEPROM Save / Reload (Fn+S / Fn+R)</button>
+      <button class="kb-filter" onclick="setFilter('typer', this)">Type Config / Guide (Fn+P / Fn+H)</button>
+      <button class="kb-filter" onclick="setFilter('mouse', this)">Mouse Keep-Awake (Fn+M / Range)</button>
+      <button class="kb-filter" onclick="setFilter('numlock', this)">NumLock Flash (Fn+N)</button>
+      <button class="kb-filter" onclick="setFilter('rgb', this)">24-Zone RGB Lighting</button>
+      <button class="kb-filter" onclick="setFilter('sys', this)">Locks, Reset &amp; ISP</button>
+    </div>
+
+    <div class="kb-scroll">
+      <div class="kb-board" id="kbBoard"></div>
+    </div>
+
+    <div class="key-detail" id="keyDetail">
+      <div>
+        <strong id="kdTitle">Fn + S — Explicit Save All Settings to EEPROM</strong>
+        <div id="kdDesc" style="color:var(--muted); font-size:0.85rem;">
+          Writes all current RAM settings (RGB, 24 custom zones, Mouse Keep-Awake, NumLock Keep-Awake, Win-Lock, WASD-Swap, and Keymap) to wear-leveled SH68F903A EEPROM and flashes all LEDs Green ×2.
+        </div>
+      </div>
+      <div style="font-family:var(--mono); font-size:0.82rem; color:var(--accent);" id="kdSlot">Matrix Slot: 48 (P3.0 × P7.0)</div>
+    </div>
+  </div>
+
+  <!-- 3 Configuration Cards -->
+  <div class="grid-3">
+    <!-- Card 1: Mouse Move Keep-Awake -->
+    <div class="card">
+      <h3>1. Mouse Move Keep-Awake &amp; Square Demo</h3>
+      <div class="field">
+        <label><input type="checkbox" id="mEn" onchange="syncCommands()"> Enable Auto Mouse Move (<kbd>Fn+M</kbd>)</label>
+        <label><input type="checkbox" id="mBoot" checked onchange="syncCommands()"> Startup Demo (<kbd>Fn+B</kbd>)</label>
+      </div>
+      <div class="field">
+        <label>Move Range (<kbd>Fn+&uarr;/&darr;</kbd>):</label>
+        <input type="range" id="mStepRange" min="1" max="1000" value="60" oninput="document.getElementById('mStep').value=this.value; syncCommands()">
+        <input type="number" id="mStep" min="1" max="1000" value="60" style="width:76px" oninput="document.getElementById('mStepRange').value=this.value; syncCommands()"> <span>px</span>
+      </div>
+      <div class="preset-row">
+        <button onclick="setMouseStep(2)">2px Stealth</button>
+        <button onclick="setMouseStep(25)">25px Small</button>
+        <button onclick="setMouseStep(60)">60px Med</button>
+        <button onclick="setMouseStep(150)">150px Large</button>
+        <button onclick="setMouseStep(300)">300px Wide</button>
+        <button onclick="setMouseStep(600)">600px Huge</button>
+      </div>
+      <div class="field">
+        <label>Interval (<kbd>Fn+[ / ]</kbd>):</label>
+        <div><input type="number" id="mInt" min="1" max="3600" value="30" style="width:82px" oninput="syncCommands()"> sec</div>
+      </div>
+      <div class="field">
+        <label>Mouse LED Zone (<kbd>Fn+, / .</kbd>) &amp; Color (<kbd>Fn+/</kbd>):</label>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <span>Z</span><input type="number" id="mZone" min="0" max="23" value="23" style="width:58px" oninput="renderZones(); syncCommands()">
+          <input type="color" id="mColor" value="#ff00b4" oninput="syncCommands()">
+        </div>
+      </div>
+      <div class="card-actions">
+        <button class="primary" onclick="applyKeepAwake(false)">Apply Live (RAM)</button>
+        <button onclick="triggerAction(1)">Run Demo (<kbd>Fn+D</kbd>)</button>
+        <button onclick="triggerAction(2)">Test Move</button>
+      </div>
+    </div>
+
+    <!-- Card 2: Auto Num Lock Flash -->
+    <div class="card">
+      <h3>2. Auto Num Lock Double-Tap &amp; 3&times; LED Flash</h3>
+      <div class="field">
+        <label><input type="checkbox" id="nEn" onchange="syncCommands()"> Enable Auto Num Lock Keep-Awake (<kbd>Fn+N</kbd>)</label>
+      </div>
+      <div style="font-size:0.82rem; color:var(--muted);">
+        Taps <code>KC_NUM_LOCK</code> twice so Num Lock always returns to its original state while blinking both the physical Num Lock indicator LED and your chosen RGB zone 3 times.
+      </div>
+      <div class="field">
+        <label>Interval (<kbd>Fn+; / '</kbd>):</label>
+        <div><input type="number" id="nInt" min="1" max="3600" value="30" style="width:82px" oninput="syncCommands()"> sec</div>
+      </div>
+      <div class="field">
+        <label>Flash LED Zone (<kbd>Fn+K / L</kbd>) &amp; Color (<kbd>Fn+O</kbd>):</label>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <span>Z</span><input type="number" id="nZone" min="0" max="23" value="0" style="width:58px" oninput="renderZones(); syncCommands()">
+          <input type="color" id="nColor" value="#ffaa00" oninput="syncCommands()">
+        </div>
+      </div>
+      <div class="card-actions" style="margin-top:auto;">
+        <button class="primary" onclick="applyKeepAwake(false)">Apply Live (RAM)</button>
+        <button onclick="triggerAction(3)">Test 3&times; Flash (<kbd>Fn+T</kbd>)</button>
+      </div>
+    </div>
+
+    <!-- Card 3: 24-Zone RGB & Keymap Remapping -->
+    <div class="card">
+      <h3>3. RGB Lighting &amp; Live Keymap Remap</h3>
+      <div class="field">
+        <label>RGB Mode (<kbd>Fn+1..5/0</kbd>):</label>
+        <select id="rgbMode" onchange="syncCommands()">
+          <option value="0">0 — Off (Fn+0)</option>
+          <option value="1" selected>1 — Rainbow Wave (Fn+1)</option>
+          <option value="2">2 — Static Color (Fn+2)</option>
+          <option value="3">3 — Breathe (Fn+3)</option>
+          <option value="4">4 — Spectrum Cycle (Fn+4)</option>
+          <option value="5">5 — Custom 24-Zone (Fn+5)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Brightness (<kbd>Fn+PgUp/Dn</kbd>):</label>
+        <input type="range" id="rgbBr" min="0" max="4" value="4" oninput="document.getElementById('rgbBrVal').textContent=this.value+'/4'; syncCommands()">
+        <span id="rgbBrVal" style="font-family:var(--mono)">4/4</span>
+      </div>
+      <div class="field">
+        <label>Speed (<kbd>Fn+&larr;/&rarr;</kbd>):</label>
+        <input type="range" id="rgbSpd" min="0" max="4" value="2" oninput="document.getElementById('rgbSpdVal').textContent=this.value+'/4'; syncCommands()">
+        <span id="rgbSpdVal" style="font-family:var(--mono)">2/4</span>
+      </div>
+      <div class="field">
+        <label>Primary / Gradient End RGB:</label>
+        <div style="display:flex; gap:6px;">
+          <input type="color" id="rgbCol1" value="#00ffdc" oninput="syncCommands()">
+          <input type="color" id="rgbCol2" value="#ff00aa" oninput="syncCommands()">
+          <button class="primary" onclick="applyRGB(false)">Apply RGB</button>
+        </div>
+      </div>
+      <hr style="border:0; border-top:1px solid var(--border); width:100%; margin:2px 0;">
+      <div class="field">
+        <label>Remap Slot:</label>
+        <input type="number" id="kmSlot" min="0" max="125" value="114" style="width:68px" oninput="syncCommands()">
+        <span>&rarr;</span>
+        <select id="kmTarget" onchange="syncCommands()"></select>
+        <button onclick="applyKeyRemap()">Remap</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Command & Fn Recipe Generator -->
+  <div class="section">
+    <h2>
+      <span>Ready-to-Use Steps &amp; Command Line Generator (Auto-Updates Above)</span>
+      <button onclick="copyCmdBox()">Copy Active Recipe</button>
+    </h2>
+    <div class="cmd-tabs">
+      <button class="cmd-tab active" onclick="setCmdTab('fn', this)">Onboard Keyboard Only (Fn Keys)</button>
+      <button class="cmd-tab" onclick="setCmdTab('linux', this)">Linux CLI (chimera-km7-ctl)</button>
+      <button class="cmd-tab" onclick="setCmdTab('win', this)">Windows &amp; Linux Python CLI / GUI</button>
+    </div>
+    <pre class="cmd-box" id="cmdBox"></pre>
+  </div>
+
+  <!-- Complete Keyboard Shortcut Reference -->
+  <div class="section">
+    <h2>Complete Onboard <kbd>Fn</kbd> Shortcut Reference (100% Hardware Configurable)</h2>
+    <table>
+      <thead>
+        <tr><th>Category</th><th>Keyboard Shortcut</th><th>Function &amp; Visual Feedback</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>EEPROM Save / Reload</strong></td><td><kbd>Fn + S</kbd></td><td><strong>Explicit Save Setting Key:</strong> Saves all current RGB, 24 custom zones, Mouse Keep-Awake, NumLock Keep-Awake, Win-Lock, WASD-Swap, and Keymap to SH68F903A EEPROM (blinks <strong>Green &times;2</strong>). Nothing writes to EEPROM unless you press <kbd>Fn + S</kbd>!</td></tr>
+        <tr><td></td><td><kbd>Fn + R</kbd></td><td><strong>Reload Saved EEPROM:</strong> Discards unsaved RAM experiments and reloads your last saved EEPROM profile (blinks <strong>Cyan &times;2</strong>).</td></tr>
+        <tr><td><strong>Type-Out Text Reports</strong></td><td><kbd>Fn + P</kbd> or <kbd>Fn + PrtSc</kbd></td><td><strong>Type Live Configuration:</strong> Types all current settings &amp; EEPROM save state directly as plain text into any open editor/terminal (<kbd>Esc</kbd> cancels).</td></tr>
+        <tr><td></td><td><kbd>Fn + H</kbd> or <kbd>Fn + G</kbd></td><td><strong>Type Quick Guide:</strong> Types this full shortcut cheat-sheet &amp; GitHub repo URL directly as plain text into any open editor (<kbd>Esc</kbd> cancels).</td></tr>
+        <tr><td><strong>Mouse Keep-Awake</strong></td><td><kbd>Fn + M</kbd></td><td>Toggle <strong>Auto Mouse Move</strong> ON / OFF (runs square demo on enable; flashes Red on disable).</td></tr>
+        <tr><td></td><td><kbd>Fn + B</kbd></td><td>Toggle <strong>Startup Mouse Demo on Boot</strong> ON (Green flash) / OFF (Red flash).</td></tr>
+        <tr><td></td><td><kbd>Fn + D</kbd></td><td>Run <strong>Visible Square Mouse Demo</strong> now (side length = <code>max(40, range)</code> up to <code>1000&times;1000 px</code>).</td></tr>
+        <tr><td></td><td><kbd>Fn + &uarr;</kbd> / <kbd>Fn + &darr;</kbd></td><td>Increase / Decrease <strong>Mouse Move Range</strong> across <code>2, 10, 25, 60, 120, 250, 500 px</code> with instant preview move!</td></tr>
+        <tr><td></td><td><kbd>Fn + [</kbd> / <kbd>Fn + ]</kbd></td><td>Decrease / Increase <strong>Mouse Interval</strong> across <code>5, 10, 30, 60, 120, 300 s</code>.</td></tr>
+        <tr><td></td><td><kbd>Fn + ,</kbd> / <kbd>Fn + .</kbd></td><td>Move <strong>Mouse Indicator LED Zone</strong> (<code>Z00..Z23</code>) left / right with live spotlight preview.</td></tr>
+        <tr><td></td><td><kbd>Fn + /</kbd></td><td>Cycle <strong>Mouse Indicator LED Color</strong> through 7 vivid preset colors.</td></tr>
+        <tr><td><strong>NumLock Keep-Awake</strong></td><td><kbd>Fn + N</kbd></td><td>Toggle <strong>Auto Num Lock Double-Tap + 3&times; LED Flash</strong> ON / OFF.</td></tr>
+        <tr><td></td><td><kbd>Fn + T</kbd></td><td>Test single <strong>Auto Num Lock Double-Tap + 3&times; LED Flash</strong> immediately.</td></tr>
+        <tr><td></td><td><kbd>Fn + ;</kbd> / <kbd>Fn + '</kbd></td><td>Decrease / Increase <strong>Num Lock Interval</strong> across <code>5, 10, 30, 60, 120, 300 s</code>.</td></tr>
+        <tr><td></td><td><kbd>Fn + K</kbd> / <kbd>Fn + L</kbd></td><td>Move <strong>Num Lock Flash LED Zone</strong> (<code>Z00..Z23</code>) prev / next with live spotlight preview.</td></tr>
+        <tr><td></td><td><kbd>Fn + O</kbd></td><td>Cycle <strong>Num Lock Flash LED Color</strong> through 7 vivid preset colors.</td></tr>
+        <tr><td><strong>24-Zone RGB Lighting</strong></td><td><kbd>Fn + Scroll Lock</kbd></td><td>Cycle RGB Mode (<code>Wave &rarr; Static &rarr; Breathe &rarr; Spectrum &rarr; Custom</code>).</td></tr>
+        <tr><td></td><td><kbd>Fn + 1..5</kbd> / <kbd>Fn + 0</kbd></td><td>Direct Mode: <code>1=Wave</code>, <code>2=Static</code>, <code>3=Breathe</code>, <code>4=Spectrum</code>, <code>5=Custom 24-Zone</code>, <code>0=Off</code>.</td></tr>
+        <tr><td></td><td><kbd>Fn + Insert</kbd></td><td>Cycle Static / Breathe preset color.</td></tr>
+        <tr><td></td><td><kbd>Fn + PgUp</kbd> / <kbd>Fn + PgDn</kbd></td><td>RGB Brightness Up / Down (<code>0..4</code>).</td></tr>
+        <tr><td></td><td><kbd>Fn + &larr;</kbd> / <kbd>Fn + &rarr;</kbd></td><td>RGB Animation Speed Down / Up (<code>0..4</code>).</td></tr>
+        <tr><td></td><td><kbd>Fn + Pause</kbd></td><td>Toggle RGB Backlight Mute.</td></tr>
+        <tr><td></td><td><kbd>Fn + Z</kbd> / <kbd>Fn + X</kbd> / <kbd>Fn + C</kbd></td><td>Onboard Custom 24-Zone Painter: Prev Zone (<kbd>Z</kbd>), Next Zone (<kbd>X</kbd>), Cycle Zone Color (<kbd>C</kbd>).</td></tr>
+        <tr><td><strong>Locks, Reset &amp; ISP</strong></td><td><kbd>Fn + Left Win</kbd></td><td>Toggle <strong>Win-Lock</strong> (saved to EEPROM when you press <kbd>Fn + S</kbd>).</td></tr>
+        <tr><td></td><td><kbd>Fn + W</kbd></td><td>Toggle <strong>WASD &harr; Arrow Keys Swap</strong> (saved when you press <kbd>Fn + S</kbd>).</td></tr>
+        <tr><td></td><td><kbd>Fn + Esc</kbd></td><td>Load Factory Defaults into RAM (blinks Amber &times;2; press <kbd>Fn + S</kbd> if you want to overwrite EEPROM).</td></tr>
+        <tr><td></td><td><kbd>Fn + Backspace + Esc</kbd></td><td>Enter USB HID ISP Bootloader (<code>0603:1020</code>) for flashing with <code>sinowisp</code> (or hold <kbd>Esc</kbd> while plugging in USB).</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+const RGB_NAMES = ["off", "wave", "static", "breathe", "spectrum", "custom"];
+const KEY_OPTIONS = [
+  ["ESC",0,0x29],["CAPSLOCK",0,0x39],["LCTRL",0x01,0],["LSHIFT",0x02,0],["LALT",0x04,0],["LWIN",0x08,0],
+  ["RCTRL",0x10,0],["RSHIFT",0x20,0],["RALT",0x40,0],["APP",0,0x65],["BACKSPACE",0,0x2A],["ENTER",0,0x28],
+  ["SPACE",0,0x2C],["TAB",0,0x2B],["GRAVE",0,0x35],["BACKSLASH",0,0x31],["DELETE",0,0x4C],["INSERT",0,0x49],
+  ["HOME",0,0x4A],["END",0,0x4D],["PAGEUP",0,0x4B],["PAGEDOWN",0,0x4E],["NUMLOCK",0,0x53],
+  ["A",0,0x04],["B",0,0x05],["C",0,0x06],["D",0,0x07],["E",0,0x08],["F",0,0x09],["G",0,0x0A],["H",0,0x0B],
+  ["I",0,0x0C],["J",0,0x0D],["K",0,0x0E],["L",0,0x0F],["M",0,0x10],["N",0,0x11],["O",0,0x12],["P",0,0x13],
+  ["Q",0,0x14],["R",0,0x15],["S",0,0x16],["T",0,0x17],["U",0,0x18],["V",0,0x19],["W",0,0x1A],["X",0,0x1B],
+  ["Y",0,0x1C],["Z",0,0x1D],["F1",0,0x3A],["F2",0,0x3B],["F3",0,0x3C],["F4",0,0x3D],["F5",0,0x3E],["F6",0,0x3F],
+  ["F7",0,0x40],["F8",0,0x41],["F9",0,0x42],["F10",0,0x43],["F11",0,0x44],["F12",0,0x45],["NONE",0,0]
+];
+
+/* Exact 104-key visual layout mapped to Chimera KM7 matrix slots & Fn actions */
+const KB_ROWS = [
+  [
+    {l:"Esc",s:8,w:1,c:"sys",fn:"Reset",d:"Fn + Esc: Reset live settings & keymap to factory defaults (Amber x2; press Fn+S to save). Hold Esc on USB plug-in for ISP recovery."},
+    {gap:24},
+    {l:"F1",s:13,w:1,c:"rgb",fn:"Media",d:"Fn + F1: Launch Media Player"},
+    {l:"F2",s:21,w:1,c:"rgb",fn:"Vol-",d:"Fn + F2: Volume Down"},
+    {l:"F3",s:97,w:1,c:"rgb",fn:"Vol+",d:"Fn + F3: Volume Up"},
+    {l:"F4",s:37,w:1,c:"rgb",fn:"Mute",d:"Fn + F4: Audio Mute"},
+    {gap:14},
+    {l:"F5",s:14,w:1,c:"rgb",fn:"Stop",d:"Fn + F5: Media Stop"},
+    {l:"F6",s:20,w:1,c:"rgb",fn:"Prev",d:"Fn + F6: Previous Track"},
+    {l:"F7",s:44,w:1,c:"rgb",fn:"Play",d:"Fn + F7: Play / Pause"},
+    {l:"F8",s:50,w:1,c:"rgb",fn:"Next",d:"Fn + F8: Next Track"},
+    {gap:14},
+    {l:"F9",s:56,w:1,c:"rgb",fn:"Mail",d:"Fn + F9: Open Mail"},
+    {l:"F10",s:74,w:1,c:"rgb",fn:"Home",d:"Fn + F10: Browser Home"},
+    {l:"F11",s:62,w:1,c:"rgb",fn:"MyPC",d:"Fn + F11: File Explorer / My Computer"},
+    {l:"F12",s:68,w:1,c:"rgb",fn:"Calc",d:"Fn + F12: Calculator"},
+    {gap:14},
+    {l:"PrtSc",s:63,w:1,c:"typer",fn:"TypeCfg",d:"Fn + PrintScreen (or Fn + P): Types out full live configuration into the active text window!",act:4},
+    {l:"ScrLk",s:69,w:1,c:"rgb",fn:"RGBMode",d:"Fn + Scroll Lock: Cycle RGB Lighting Mode (Wave -> Static -> Breathe -> Spectrum -> Custom)."},
+    {l:"Pause",s:70,w:1,c:"rgb",fn:"RGBMute",d:"Fn + Pause: Mute / Unmute all 24 RGB LEDs."}
+  ],
+  [
+    {l:"` ~",s:43,w:1},{l:"1",s:1,w:1,c:"rgb",fn:"Wave",d:"Fn + 1: Switch RGB to Rainbow Wave mode."},
+    {l:"2",s:103,w:1,c:"rgb",fn:"Static",d:"Fn + 2: Switch RGB to Static single-color mode."},
+    {l:"3",s:7,w:1,c:"rgb",fn:"Breathe",d:"Fn + 3: Switch RGB to Breathing mode."},
+    {l:"4",s:51,w:1,c:"rgb",fn:"Spectrm",d:"Fn + 4: Switch RGB to Spectrum Cycle mode."},
+    {l:"5",s:85,w:1,c:"rgb",fn:"Custom",d:"Fn + 5: Switch RGB to 24-Zone Custom Palette mode."},
+    {l:"6",s:91,w:1},{l:"7",s:47,w:1},{l:"8",s:53,w:1},{l:"9",s:59,w:1},
+    {l:"0",s:77,w:1,c:"rgb",fn:"RGB Off",d:"Fn + 0: Turn RGB lighting Off."},
+    {l:"-",s:49,w:1},{l:"=",s:55,w:1},
+    {l:"Backspace",s:61,w:2,c:"sys",fn:"+Esc ISP",d:"Fn + Backspace + Esc: Jump cleanly into USB HID ISP Bootloader (0603:1020) for firmware flashing."},
+    {gap:14},
+    {l:"Ins",s:122,w:1,c:"rgb",fn:"Color+",d:"Fn + Insert: Cycle Static / Breathe preset color."},
+    {l:"Home",s:64,w:1},{l:"PgUp",s:71,w:1,c:"rgb",fn:"Bri+",d:"Fn + Page Up: Increase RGB Brightness (0..4)."},
+    {gap:14},
+    {l:"NumLk",s:80,w:1},{l:"KP /",s:86,w:1},{l:"KP *",s:92,w:1},{l:"KP -",s:98,w:1}
+  ],
+  [
+    {l:"Tab",s:42,w:1.5},{l:"Q",s:72,w:1},
+    {l:"W",s:60,w:1,c:"sys",fn:"WASD",d:"Fn + W: Toggle WASD <-> Arrow Keys swap (press Fn+S to save to EEPROM)."},
+    {l:"E",s:66,w:1},
+    {l:"R",s:90,w:1,c:"eeprom",fn:"RELOAD",d:"Fn + R: Reload last saved settings & keymap from EEPROM (discards unsaved RAM tweaks; flashes Cyan x2)."},
+    {l:"T",s:96,w:1,c:"numlock",fn:"TestNum",d:"Fn + T: Test single Auto Num Lock double-tap + 3x LED flash immediately.",act:3},
+    {l:"Y",s:45,w:1},{l:"U",s:19,w:1},{l:"I",s:31,w:1},
+    {l:"O",s:38,w:1,c:"numlock",fn:"NumCol",d:"Fn + O: Cycle Auto Num Lock indicator LED color through 7 vivid presets."},
+    {l:"P",s:26,w:1,c:"typer",fn:"CONFIG",d:"Fn + P: Type out complete Live Configuration as plain ASCII text into any open editor/terminal (Esc cancels)!",act:4},
+    {l:"[",s:52,w:1,c:"mouse",fn:"M-Sec-",d:"Fn + [: Decrease Auto Mouse Move interval (300 -> 120 -> 60 -> 30 -> 10 -> 5 s)."},
+    {l:"]",s:58,w:1,c:"mouse",fn:"M-Sec+",d:"Fn + ]: Increase Auto Mouse Move interval (5 -> 10 -> 30 -> 60 -> 120 -> 300 s)."},
+    {l:"\\",s:76,w:1.5},
+    {gap:14},
+    {l:"Del",s:65,w:1},{l:"End",s:46,w:1},{l:"PgDn",s:79,w:1,c:"rgb",fn:"Bri-",d:"Fn + Page Down: Decrease RGB Brightness (0..4)."},
+    {gap:14},
+    {l:"KP 7",s:81,w:1},{l:"KP 8",s:87,w:1},{l:"KP 9",s:93,w:1},{l:"KP +",s:99,w:1}
+  ],
+  [
+    {l:"CapsLk",s:114,w:1.8},{l:"A",s:36,w:1},
+    {l:"S",s:48,w:1,c:"eeprom",fn:"SAVE!",d:"Fn + S (Explicit Save Key): Saves ALL current live settings, 24 custom zones, and keymap to SH68F903A EEPROM (flashes Green x2)!"},
+    {l:"D",s:54,w:1,c:"mouse",fn:"M-Demo",d:"Fn + D: Run Visible Square Mouse Move Demo + 4-color LED transition right now!",act:1},
+    {l:"F",s:12,w:1},
+    {l:"G",s:109,w:1,c:"typer",fn:"GUIDE",d:"Fn + G (or Fn + H): Type out complete Quick Guide cheat-sheet as plain text (Esc cancels)!",act:5},
+    {l:"H",s:11,w:1,c:"typer",fn:"GUIDE",d:"Fn + H (or Fn + G): Type out complete Quick Guide cheat-sheet as plain text (Esc cancels)!",act:5},
+    {l:"J",s:73,w:1},
+    {l:"K",s:25,w:1,c:"numlock",fn:"N-Zon-",d:"Fn + K: Move Auto Num Lock flash LED zone backward (Z23..Z00) with live spotlight preview."},
+    {l:"L",s:67,w:1,c:"numlock",fn:"N-Zon+",d:"Fn + L: Move Auto Num Lock flash LED zone forward (Z00..Z23) with live spotlight preview."},
+    {l:";",s:121,w:1,c:"numlock",fn:"N-Sec-",d:"Fn + ;: Decrease Auto Num Lock interval (300 -> 120 -> 60 -> 30 -> 10 -> 5 s)."},
+    {l:"'",s:125,w:1,c:"numlock",fn:"N-Sec+",d:"Fn + ': Increase Auto Num Lock interval (5 -> 10 -> 30 -> 60 -> 120 -> 300 s)."},
+    {l:"Enter",s:23,w:2.2},
+    {gap:14},{gap:130},{gap:14},
+    {l:"KP 4",s:82,w:1},{l:"KP 5",s:88,w:1},{l:"KP 6",s:94,w:1},{l:"KP Ent",s:101,w:1}
+  ],
+  [
+    {l:"LShift",s:18,w:2.3},
+    {l:"Z",s:0,w:1,c:"rgb",fn:"Zon-",d:"Fn + Z: Select previous Custom RGB Zone (Z23..Z00) with spotlight preview."},
+    {l:"X",s:102,w:1,c:"rgb",fn:"Zon+",d:"Fn + X: Select next Custom RGB Zone (Z00..Z23) with spotlight preview."},
+    {l:"C",s:6,w:1,c:"rgb",fn:"ZonCol",d:"Fn + C: Paint selected Custom RGB Zone with next preset color."},
+    {l:"V",s:84,w:1},
+    {l:"B",s:78,w:1,c:"mouse",fn:"BootDm",d:"Fn + B: Toggle automatic Startup Mouse Demo on USB boot (Green = ON, Red = OFF)."},
+    {l:"N",s:120,w:1,c:"numlock",fn:"NumKA",d:"Fn + N: Toggle Auto Num Lock Double-Tap + 3x LED Flash Keep-Awake ON / OFF."},
+    {l:"M",s:119,w:1,c:"mouse",fn:"MouseKA",d:"Fn + M: Toggle Auto Mouse Move Keep-Awake ON / OFF (runs square demo on enable)."},
+    {l:",",s:115,w:1,c:"mouse",fn:"M-Zon-",d:"Fn + ,: Move Mouse Move indicator LED zone backward (Z23..Z00)."},
+    {l:".",s:116,w:1,c:"mouse",fn:"M-Zon+",d:"Fn + .: Move Mouse Move indicator LED zone forward (Z00..Z23)."},
+    {l:"/",s:117,w:1,c:"mouse",fn:"M-Col",d:"Fn + /: Cycle Mouse Move indicator LED color through 7 vivid presets."},
+    {l:"RShift",s:3,w:2.7},
+    {gap:14},{gap:42},
+    {l:"Up",s:110,w:1,c:"mouse",fn:"Range+",d:"Fn + Up Arrow: Increase Mouse Move Range (2 -> 10 -> 25 -> 60 -> 120 -> 250 -> 500 px) with instant preview move!"},
+    {gap:42},{gap:14},
+    {l:"KP 1",s:83,w:1},{l:"KP 2",s:89,w:1},{l:"KP 3",s:95,w:1},{l:"KP .",s:107,w:1}
+  ],
+  [
+    {l:"LCtrl",s:24,w:1.3},
+    {l:"LWin",s:33,w:1.2,c:"sys",fn:"WinLk",d:"Fn + Left Win: Toggle Windows/Super key lock."},
+    {l:"LAlt",s:16,w:1.2},
+    {l:"Space",s:30,w:6.2},
+    {l:"RAlt",s:4,w:1.2},
+    {l:"Fn",s:105,w:1.2,fnKey:true,fn:"LAYER",d:"Hardware Fn Layer modifier (Matrix Slot 105: P1.0 x P7.3). Hold Fn + any highlighted key above!"},
+    {l:"Menu",s:108,w:1.2},
+    {l:"RCtrl",s:15,w:1.3},
+    {gap:14},
+    {l:"Left",s:111,w:1,c:"rgb",fn:"Spd-",d:"Fn + Left Arrow: Slow down RGB animation speed (0..4)."},
+    {l:"Down",s:112,w:1,c:"mouse",fn:"Range-",d:"Fn + Down Arrow: Decrease Mouse Move Range (500 -> 250 -> 120 -> 60 -> 25 -> 10 -> 2 px) with instant preview move!"},
+    {l:"Right",s:118,w:1,c:"rgb",fn:"Spd+",d:"Fn + Right Arrow: Speed up RGB animation speed (0..4)."},
+    {gap:14},
+    {l:"KP 0",s:106,w:2.1},{l:"KP ,",s:100,w:1},{l:"RO",s:32,w:1}
+  ]
+];
+
+let hidDev = null;
+let selectedZone = 0;
+let activeFilter = "all";
+let activeCmdTab = "fn";
+let zoneColors = Array.from({length: 24}, (_, i) => hslToHex((i * 15) % 360, 100, 50));
+
+function hslToHex(h, s, l) {
+  s /= 100; l /= 100;
+  const k = n => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return "#" + [f(0), f(8), f(4)].map(x => Math.round(x * 255).toString(16).padStart(2, "0")).join("");
+}
+
+function hexToRgb(hex) {
+  const clean = hex.replace("#", "");
+  return [
+    parseInt(clean.slice(0, 2), 16) || 0,
+    parseInt(clean.slice(2, 4), 16) || 0,
+    parseInt(clean.slice(4, 6), 16) || 0
+  ];
+}
+
+function rgbToHex(r, g, b) {
+  return "#" + [r, g, b].map(v => (v & 255).toString(16).padStart(2, "0")).join("");
+}
+
+function renderZones() {
+  const strip = document.getElementById("zoneStrip");
+  const mz = parseInt(document.getElementById("mZone").value) || 0;
+  const nz = parseInt(document.getElementById("nZone").value) || 0;
+  strip.innerHTML = "";
+  for (let i = 0; i < 24; i++) {
+    const d = document.createElement("div");
+    d.className = "zone-tile" + (i === selectedZone ? " selected" : "");
+    d.style.background = zoneColors[i];
+    let badge = "";
+    if (i === mz && i === nz) badge = '<span class="zone-badge">M+N</span>';
+    else if (i === mz) badge = '<span class="zone-badge">M</span>';
+    else if (i === nz) badge = '<span class="zone-badge">N</span>';
+    d.innerHTML = `<span>Z${String(i).padStart(2,"0")}</span>${badge}`;
+    d.onclick = () => {
+      selectedZone = i;
+      document.getElementById("selZoneLbl").textContent = "Z" + String(i).padStart(2, "0");
+      document.getElementById("zoneColorPicker").value = zoneColors[i];
+      renderZones();
+    };
+    strip.appendChild(d);
+  }
+}
+
+function renderKeyboard() {
+  const board = document.getElementById("kbBoard");
+  board.innerHTML = "";
+  KB_ROWS.forEach(row => {
+    const rdiv = document.createElement("div");
+    rdiv.className = "kb-row";
+    row.forEach(item => {
+      if (item.gap) {
+        const g = document.createElement("div");
+        g.className = "kb-gap";
+        g.style.width = item.gap + "px";
+        rdiv.appendChild(g);
+        return;
+      }
+      const k = document.createElement("div");
+      const classes = ["key"];
+      if (item.fnKey) classes.push("fn-key");
+      if (item.c) classes.push("cat-" + item.c);
+      if (activeFilter !== "all" && !item.fnKey && item.c !== activeFilter) {
+        classes.push("dimmed");
+      }
+      k.className = classes.join(" ");
+      k.style.flex = item.w || 1;
+      k.innerHTML = `<span class="k-top">${item.l}</span><span class="k-fn">${item.fn || ""}</span>`;
+      k.onclick = () => {
+        document.querySelectorAll(".key.selected").forEach(el => el.classList.remove("selected"));
+        k.classList.add("selected");
+        document.getElementById("kdTitle").textContent = item.fn
+          ? (item.fnKey ? "Fn Layer Key" : `Fn + ${item.l} — ${item.fn}`)
+          : `${item.l} Key`;
+        document.getElementById("kdDesc").textContent = item.d || `Standard HID key (click Remap in Card 3 below to rebind Slot ${item.s}).`;
+        document.getElementById("kdSlot").textContent = `Matrix Slot: ${item.s}`;
+        if (item.s !== 105) {
+          document.getElementById("kmSlot").value = item.s;
+          syncCommands();
+        }
+      };
+      rdiv.appendChild(k);
+    });
+    board.appendChild(rdiv);
+  });
+}
+
+function setFilter(cat, btn) {
+  activeFilter = cat;
+  document.querySelectorAll(".kb-filter").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  renderKeyboard();
+}
+
+function setMouseStep(px) {
+  document.getElementById("mStep").value = px;
+  document.getElementById("mStepRange").value = px;
+  syncCommands();
+}
+
+function setCmdTab(tab, btn) {
+  activeCmdTab = tab;
+  document.querySelectorAll(".cmd-tab").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  syncCommands();
+}
+
+function syncCommands() {
+  const mEn   = document.getElementById("mEn").checked ? "on" : "off";
+  const mBoot = document.getElementById("mBoot").checked ? "on" : "off";
+  const mStep = parseInt(document.getElementById("mStep").value) || 2;
+  const mInt  = parseInt(document.getElementById("mInt").value) || 30;
+  const mZone = parseInt(document.getElementById("mZone").value) || 0;
+  const mCol  = document.getElementById("mColor").value.replace("#", "").toUpperCase();
+
+  const nEn   = document.getElementById("nEn").checked ? "on" : "off";
+  const nInt  = parseInt(document.getElementById("nInt").value) || 30;
+  const nZone = parseInt(document.getElementById("nZone").value) || 0;
+  const nCol  = document.getElementById("nColor").value.replace("#", "").toUpperCase();
+
+  const modeIdx = parseInt(document.getElementById("rgbMode").value) || 0;
+  const modeStr = RGB_NAMES[modeIdx];
+  const br  = document.getElementById("rgbBr").value;
+  const spd = document.getElementById("rgbSpd").value;
+  const col1 = document.getElementById("rgbCol1").value.replace("#", "").toUpperCase();
+
+  const slot = document.getElementById("kmSlot").value;
+  const target = document.getElementById("kmTarget").value;
+
+  let out = "";
+  if (activeCmdTab === "fn") {
+    const modeKey = modeIdx === 0 ? "Fn + 0" : `Fn + ${modeIdx}`;
+    out = [
+      `1. RGB Lighting   : Press ${modeKey} (${modeStr}), adjust Brightness with Fn+PgUp/PgDn (${br}/4) & Speed with Fn+Left/Right (${spd}/4).`,
+      `2. Mouse KeepAwake: Press Fn+M (${mEn.toUpperCase()}), Fn+B for Boot Demo (${mBoot.toUpperCase()}), Fn+Up/Down for ~${mStep}px range, Fn+[ / ] for ~${mInt}s interval, Fn+, / . to Z${mZone}.`,
+      `3. Auto NumLock   : Press Fn+N (${nEn.toUpperCase()}), Fn+; / ' for ~${nInt}s interval, Fn+K / L to Z${nZone}, Fn+T to test 3x flash.`,
+      `4. Verify & SAVE  : Open any text editor and press Fn+P to type out your live config, then press Fn+S to SAVE to EEPROM (LEDs blink Green x2)!`
+    ].join("\n");
+  } else if (activeCmdTab === "linux") {
+    out = [
+      `cd /home/jackysiu/Work/chimera_km7/gpl`,
+      `./build/chimera-km7-ctl rgb mode ${modeStr} --brightness ${br} --speed ${spd} --color ${col1}`,
+      `./build/chimera-km7-ctl keepawake set --mouse ${mEn} --boot-demo ${mBoot} --mouse-interval ${mInt} --mouse-step ${mStep} --mouse-zone ${mZone} --mouse-color ${mCol} --numlock ${nEn} --numlock-interval ${nInt} --numlock-zone ${nZone} --numlock-color ${nCol}`,
+      `# Optional key remap (Slot ${slot} -> ${target}):`,
+      `# ./build/chimera-km7-ctl keymap set ${slot} ${target}`,
+      `# Explicitly persist everything to SH68F903A EEPROM (same as pressing Fn + S):`,
+      `./build/chimera-km7-ctl save`
+    ].join("\n");
+  } else {
+    out = [
+      `# Launch graphical UI (Windows or Linux):`,
+      `python3 gui/chimera_km7_ui.py          # Windows: py gui\\chimera_km7_ui.py`,
+      ``,
+      `# Or configure & explicitly save to EEPROM from Windows / Linux CLI:`,
+      `python3 gui/chimera_km7_ui.py --cli set --rgb-mode ${modeStr} --brightness ${br} --speed ${spd} --rgb-color ${col1} --mouse ${mEn} --boot-demo ${mBoot} --mouse-interval ${mInt} --mouse-step ${mStep} --mouse-zone ${mZone} --mouse-color ${mCol} --numlock ${nEn} --numlock-interval ${nInt} --numlock-zone ${nZone} --numlock-color ${nCol} --save`
+    ].join("\n");
+  }
+  document.getElementById("cmdBox").textContent = out;
+}
+
+function copyCmdBox() {
+  navigator.clipboard.writeText(document.getElementById("cmdBox").textContent);
+}
+
+/* ==================== WebHID Direct Hardware Control ==================== */
+async function sendFeat08(payload32) {
+  if (!hidDev) {
+    alert("Click 'Connect Keyboard (WebHID)' first (in Chrome/Edge over localhost or HTTPS), or copy the CLI/Fn commands below!");
+    return false;
+  }
+  await hidDev.sendFeatureReport(0x08, payload32);
+  return true;
+}
+
+async function recvFeat08() {
+  const dv = await hidDev.receiveFeatureReport(0x08);
+  const arr = new Uint8Array(33);
+  if (dv.byteLength >= 33 && dv.getUint8(0) === 0x08) {
+    for (let i = 0; i < 33; i++) arr[i] = dv.getUint8(i);
+  } else {
+    arr[0] = 0x08;
+    for (let i = 0; i < Math.min(32, dv.byteLength); i++) arr[i + 1] = dv.getUint8(i);
+  }
+  return arr;
+}
+
+async function connectWebHID() {
+  if (!("hid" in navigator)) {
+    alert("WebHID is not enabled in this browser context. Open via 'python3 gui/chimera_km7_ui.py --web' (http://127.0.0.1:8765/readme.html) or GitHub Pages HTTPS in Chrome / Edge / Chromium!");
+    return;
+  }
+  try {
+    const devs = await navigator.hid.requestDevice({ filters: [{ vendorId: 0x3402, productId: 0x0301 }] });
+    if (!devs || !devs.length) return;
+    let target = devs.find(d => d.collections.some(c => c.featureReports && c.featureReports.some(r => r.reportId === 0x08))) || devs[0];
+    if (!target.opened) await target.open();
+    hidDev = target;
+    document.getElementById("btnConnect").textContent = "Refresh Live State";
+    await refreshFromDevice();
+  } catch (err) {
+    document.getElementById("connText").textContent = "WebHID Error: " + err.message;
+  }
+}
+
+async function refreshFromDevice() {
+  if (!hidDev) return;
+  const info = await recvFeat08();
+  const ver = `${info[4]}.${info[5]}`;
+  const saveGen = info[19];
+  const dirty = info[20];
+
+  document.getElementById("connText").textContent = `Connected via WebHID: ${hidDev.productName} (3402:0301)`;
+  document.getElementById("fwPill").textContent = `GPLv3 v${ver}`;
+  document.getElementById("fwPill").className = "pill saved";
+
+  const ep = document.getElementById("eepromPill");
+  if (dirty) {
+    ep.textContent = `EEPROM: UNSAVED CHANGES (Press Fn+S or Save)`;
+    ep.className = "pill unsaved";
+  } else {
+    ep.textContent = saveGen ? `EEPROM: SAVED (Gen #${saveGen})` : `EEPROM: FACTORY DEFAULT`;
+    ep.className = "pill saved";
+  }
+
+  document.getElementById("rgbMode").value = info[6] < 6 ? info[6] : 1;
+  document.getElementById("rgbBr").value = info[7];
+  document.getElementById("rgbBrVal").textContent = info[7] + "/4";
+  document.getElementById("rgbSpd").value = info[8];
+  document.getElementById("rgbSpdVal").textContent = info[8] + "/4";
+  document.getElementById("rgbCol1").value = rgbToHex(info[10], info[11], info[12]);
+
+  /* Read Keep-Awake (0xC1) */
+  const q = new Uint8Array(32);
+  q[0] = 0xC1;
+  await hidDev.sendFeatureReport(0x08, q);
+  const ka = await recvFeat08();
+  if (ka[1] === 0xC1) {
+    document.getElementById("mEn").checked = !!(ka[2] & 1);
+    document.getElementById("nEn").checked = !!(ka[2] & 2);
+    document.getElementById("mBoot").checked = !!(ka[2] & 4);
+    document.getElementById("mInt").value = ka[3] | (ka[4] << 8);
+    const step = ka[5] | (ka[21] << 8);
+    document.getElementById("mStep").value = step;
+    document.getElementById("mStepRange").value = step;
+    document.getElementById("mZone").value = ka[6];
+    document.getElementById("mColor").value = rgbToHex(ka[7], ka[8], ka[9]);
+    document.getElementById("nInt").value = ka[10] | (ka[11] << 8);
+    document.getElementById("nZone").value = ka[12];
+    document.getElementById("nColor").value = rgbToHex(ka[13], ka[14], ka[15]);
+  }
+
+  /* Read 24 live RGB zones (0xA2) */
+  for (const start of [0, 9, 18]) {
+    const zq = new Uint8Array(32);
+    zq[0] = 0xA2; zq[1] = start;
+    await hidDev.sendFeatureReport(0x08, zq);
+    const zr = await recvFeat08();
+    if (zr[1] === 0xA2) {
+      for (let i = 0; i < zr[3]; i++) {
+        zoneColors[zr[2] + i] = rgbToHex(zr[4 + i*3], zr[5 + i*3], zr[6 + i*3]);
+      }
+    }
+  }
+  renderZones();
+  syncCommands();
+}
+
+async function applyRGB(save) {
+  const p = new Uint8Array(32);
+  const [r, g, b] = hexToRgb(document.getElementById("rgbCol1").value);
+  p[0] = 0xA0;
+  p[1] = parseInt(document.getElementById("rgbMode").value) || 0;
+  p[2] = parseInt(document.getElementById("rgbBr").value) || 0;
+  p[3] = parseInt(document.getElementById("rgbSpd").value) || 0;
+  p[4] = r; p[5] = g; p[6] = b;
+  p[8] = save ? 1 : 0;
+  if (await sendFeat08(p)) await refreshFromDevice();
+}
+
+async function applyKeepAwake(save) {
+  const p = new Uint8Array(32);
+  let flags = 0;
+  if (document.getElementById("mEn").checked) flags |= 1;
+  if (document.getElementById("nEn").checked) flags |= 2;
+  if (document.getElementById("mBoot").checked) flags |= 4;
+  const mint = Math.max(1, Math.min(3600, parseInt(document.getElementById("mInt").value) || 30));
+  const mstep = Math.max(1, Math.min(1000, parseInt(document.getElementById("mStep").value) || 2));
+  const nint = Math.max(1, Math.min(3600, parseInt(document.getElementById("nInt").value) || 30));
+  const [mr, mg, mb] = hexToRgb(document.getElementById("mColor").value);
+  const [nr, ng, nb] = hexToRgb(document.getElementById("nColor").value);
+
+  p[0] = 0xC0;
+  p[1] = flags;
+  p[2] = mint & 0xFF; p[3] = (mint >> 8) & 0xFF;
+  p[4] = mstep & 0xFF;
+  p[5] = Math.max(0, Math.min(23, parseInt(document.getElementById("mZone").value) || 0));
+  p[6] = mr; p[7] = mg; p[8] = mb;
+  p[9] = nint & 0xFF; p[10] = (nint >> 8) & 0xFF;
+  p[11] = Math.max(0, Math.min(23, parseInt(document.getElementById("nZone").value) || 0));
+  p[12] = nr; p[13] = ng; p[14] = nb;
+  p[15] = save ? 1 : 0;
+  p[20] = (mstep >> 8) & 0xFF;
+  if (await sendFeat08(p)) await refreshFromDevice();
+}
+
+async function paintSelectedZone(hex) {
+  zoneColors[selectedZone] = hex;
+  renderZones();
+  if (!hidDev) return;
+  const [r, g, b] = hexToRgb(hex);
+  const p = new Uint8Array(32);
+  p[0] = 0xA1; p[1] = selectedZone; p[2] = r; p[3] = g; p[4] = b; p[5] = 1;
+  await sendFeat08(p);
+  await refreshFromDevice();
+}
+
+async function paintAllZones() {
+  const hex = document.getElementById("zoneColorPicker").value;
+  for (let i = 0; i < 24; i++) zoneColors[i] = hex;
+  renderZones();
+  if (!hidDev) return;
+  const [r, g, b] = hexToRgb(hex);
+  const p = new Uint8Array(32);
+  p[0] = 0xA1; p[1] = 0xFF; p[2] = r; p[3] = g; p[4] = b; p[5] = 1;
+  await sendFeat08(p);
+  await refreshFromDevice();
+}
+
+async function applyGradientZones() {
+  const c1 = hexToRgb(document.getElementById("rgbCol1").value);
+  const c2 = hexToRgb(document.getElementById("rgbCol2").value);
+  for (let i = 0; i < 24; i++) {
+    const r = Math.round(c1[0] + (c2[0] - c1[0]) * i / 23);
+    const g = Math.round(c1[1] + (c2[1] - c1[1]) * i / 23);
+    const b = Math.round(c1[2] + (c2[2] - c1[2]) * i / 23);
+    zoneColors[i] = rgbToHex(r, g, b);
+  }
+  renderZones();
+  if (!hidDev) return;
+  const chunks = [[1,0,9],[2,9,9],[3,18,6]];
+  for (const [pkt, base, cnt] of chunks) {
+    const p = new Uint8Array(32);
+    p[0] = 0x08; p[1] = 0xF8; p[2] = pkt;
+    for (let i = 0; i < cnt; i++) {
+      const [r, g, b] = hexToRgb(zoneColors[base + i]);
+      p[5 + i*3] = r; p[6 + i*3] = g; p[7 + i*3] = b;
+    }
+    await hidDev.sendFeatureReport(0x08, p);
+  }
+  await refreshFromDevice();
+}
+
+async function applyKeyRemap() {
+  const slot = Math.max(0, Math.min(125, parseInt(document.getElementById("kmSlot").value) || 0));
+  if (slot === 105) { alert("Slot 105 is the hardware Fn key and cannot be overwritten."); return; }
+  const tname = document.getElementById("kmTarget").value;
+  const found = KEY_OPTIONS.find(k => k[0] === tname);
+  if (!found) return;
+  const p = new Uint8Array(32);
+  p[0] = 0xB1; p[1] = slot; p[3] = found[1]; p[4] = found[2];
+  if (await sendFeat08(p)) await refreshFromDevice();
+}
+
+async function triggerAction(act) {
+  const p = new Uint8Array(32);
+  p[0] = 0xC2; p[1] = act;
+  await sendFeat08(p);
+}
+
+async function saveEEPROM() {
+  const p = new Uint8Array(32);
+  p[0] = 0xB2; p[1] = 1;
+  if (await sendFeat08(p)) await refreshFromDevice();
+}
+
+async function reloadEEPROM() {
+  const p = new Uint8Array(32);
+  p[0] = 0xB2; p[1] = 3;
+  if (await sendFeat08(p)) await refreshFromDevice();
+}
+
+/* Initialize page */
+(function init() {
+  const sel = document.getElementById("kmTarget");
+  KEY_OPTIONS.forEach(([name]) => {
+    const o = document.createElement("option");
+    o.value = name; o.textContent = name;
+    sel.appendChild(o);
+  });
+  renderZones();
+  renderKeyboard();
+  syncCommands();
+})();
+</script>
+</body>
+</html>
