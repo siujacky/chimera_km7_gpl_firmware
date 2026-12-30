@@ -1128,7 +1128,7 @@ def launch_tkinter_gui():
     from tkinter import ttk, messagebox
 
     root = tk.Tk()
-    root.title("Chimera KM7 GPLv3 v2.5.0 Configurator (1000Hz • Reactive RGB • Dual-Layer Fn • 10 Macros)")
+    root.title("Chimera KM7 GPLv3 v2.5.3 Configurator (1000Hz • Reactive RGB • Dual-Layer Fn • 10 Macros)")
     root.geometry("780x860")
 
     status_var = tk.StringVar(value="Connecting to Chimera KM7 (3402:0301)...")
@@ -1408,7 +1408,7 @@ def launch_gtk4_gui():
 
     def on_activate(application):
         win = Gtk.ApplicationWindow(application=application)
-        win.set_title("Chimera KM7 GPLv3 Configurator (RGB • Mouse Keep-Awake • NumLock)")
+        win.set_title("Chimera KM7 GPLv3 v2.5.3 Configurator (1000Hz • Reactive RGB • Dual-Layer Fn • 10 Macros)")
         win.set_default_size(680, 580)
 
         vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -1506,7 +1506,7 @@ def launch_gtk4_gui():
         km_box.append(btn_remap)
 
         vbox.append(Gtk.Separator())
-        vbox.append(Gtk.Label(label="v2.4 Keyboard Lock & 10-Slot Fn+Key Text Macros", xalign=0))
+        vbox.append(Gtk.Label(label="Keyboard Lock & 10-Slot Fn+Key Text Macros", xalign=0))
         sm_grid = Gtk.Grid(column_spacing=8, row_spacing=6)
         vbox.append(sm_grid)
         nonmod_names = [k[0] for k in KEY_TABLE if k[2]]

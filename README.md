@@ -39,7 +39,7 @@ You do **not** need to install SDCC, Python, drivers, or any flashing software t
   - Tune press/release phase timing live from **`1 ms` (`1,000 Hz` / `500 chars/s` Turbo Stream)** up to **`5..20 ms` (Remote-Desktop / RDP / VNC / KVM / Legacy BIOS compatibility mode)** via onboard **`Fn + 8` (Faster)** / **`Fn + 9` (Slower)**, WebHID Studio, Python GUI/CLI, or `chimera-km7-ctl macro speed <1..20>`, persisted in the wear-leveled EEPROM journal.
 
 - **Compact `--model-small` Rewrite & True-1,000.0 Hz 0-Tick Eager Debounce:**
-  - Full 21×6 matrix scan runs in **`~148.5 µs`** (`2,376` cycles @ 24 MHz 1T, **>16× faster** than `v2.3`) with **0-tick eager per-key debounce** (`< 1.0 ms` key-down-to-USB latency + `5 ms` per-switch chatter lockout) and zero 3-byte generic pointers (`__gptrget`/`__gptrput` eliminated).
+  - Full 21×6 matrix scan runs in **`~151.1 µs`** (`2,418` cycles @ 24 MHz 1T, **>16× faster** than `v2.3`) with **0-tick eager per-key debounce** (`< 1.0 ms` key-down-to-USB latency + `5 ms` per-switch chatter lockout) and zero 3-byte generic pointers (`__gptrget`/`__gptrput` eliminated).
 - **Persistent Keyboard Lock + Custom Lock Key + 3 Flashing LEDs + `Esc` Wipe Recovery:**
   - Assign any key as your **Lock Key** (`Fn + -` onboard or via WebHID / Python UI / CLI, plus built-in **`Fn + Delete`**) and set a **`1..16` key Unlock Password** (`Fn + =` onboard or via WebHID / Python UI / CLI).
   - When locked, **all 3 physical LEDs (`Num`, `Caps`, `Scroll`) flash continuously**, all host typing/macros/config writes are blocked, and lock state persists across USB unplug.
@@ -61,6 +61,23 @@ You do **not** need to install SDCC, Python, drivers, or any flashing software t
 - **Full WebHID Studio & Browser Firmware Flasher ([readme.html](readme.html)):**
   - **100% Live Functions & Settings over WebHID:** Live telemetry polling (timers, EEPROM state, 24 RGB zones), RGB modes/colors/gradients, Mouse Keep-Awake (`1..1000 px`), Auto NumLock 3× flash, Win-Lock / WASD-Swap / RGB Mute toggles, Save/Reload/Reset EEPROM, Type Config/Guide triggers, and **full 126-slot Live Matrix Keymap Inspector & Remapper**.
   - **Browser Firmware Backup & Flashing:** Pure browser **WebHID ISP (`0603:1020`)** flashing & backup on Windows/macOS (works directly from GitHub Pages HTTPS using pre-built [`releases/chimera_km7_gpl_isp.bin`](releases/chimera_km7_gpl_isp.bin) or any `.bin`/`.hex`), plus automatic 1-click local `sinowisp` bridge on Linux via `make web` (`python3 gui/chimera_km7_ui.py --web`).
+
+## Physical 24-LED Clockwise Serpentine PCB Map & Measured `24 MHz 1T` CPU Profile
+
+Optical dark-frame webcam calibration ([`tools/webcam_map_leds.py`](tools/webcam_map_leds.py)) established that the Chimera KM7 routes its 24 WS2812B zones (`P5.2`) in a **closed clockwise 2-row serpentine loop** around the PCB (baked into `__code` ROM as the factory default in `v2.5.3`):
+
+| PCB Loop Segment | LED Zones | Physical Keys Illuminated (Factory ROM Default) |
+| :--- | :--- | :--- |
+| **Bottom Row (Right $\rightarrow$ Left)** | `Z00` $\rightarrow$ `Z09` | `Z00`: `KP5, KP2` $\rightarrow$ `Z01`: `KP1, KP0, Right` $\rightarrow$ `Z02`: `Up, Down` $\rightarrow$ `Z03`: `RCtrl, Left` $\rightarrow$ `Z04`: `Enter, RShift, Fn, Menu, ;, ', /` $\rightarrow$ `Z05`: `L, M, ,, ., RAlt` $\rightarrow$ `Z06`: `Space, H, B, N` $\rightarrow$ `Z07`: `C, V` $\rightarrow$ `Z08`: `Z, X, A, S, LAlt` $\rightarrow$ `Z09`: `LShift, LCtrl, LWin` |
+| **Left Edge (Bottom $\rightarrow$ Top U-Turn)** | `Z10` $\rightarrow$ `Z12` | `Z10`: `CapsLock` $\rightarrow$ `Z11`: `Tab, Q` $\rightarrow$ `Z12`: ``Esc, `, 1`` |
+| **Top Row (Left $\rightarrow$ Right)** | `Z13` $\rightarrow$ `Z21` | `Z13`: `F1..F3, 2, 3, W, E, D` $\rightarrow$ `Z14`: `F4, 4..6, R, T, F, G` $\rightarrow$ `Z15`: `F5, F6, 7, 8, Y, U, J` $\rightarrow$ `Z16`: `F7, F8, 9, 0, I, O, K` $\rightarrow$ `Z17`: `F9, F10, -, =, P, [, ]` $\rightarrow$ `Z18`: `F11, F12, Bksp, \` $\rightarrow$ `Z19`: `PrtSc..PgDn` (9-key nav block) $\rightarrow$ `Z20`: `NumLk, KP/, KP7, KP8, KP4` $\rightarrow$ `Z21`: `KP*, KP-, KP9` |
+| **Right Edge (Top $\rightarrow$ Bottom)** | `Z22` $\rightarrow$ `Z23` | `Z22`: `KP6, KP+` $\rightarrow$ `Z23`: `KP3, KP., KPEnt` *(wraps seamlessly back to `Z00`)* |
+
+**Measured `ucsim_51` CPU Cycle Profile (`SH68F903A` @ `24 MHz 1T`, `24,000` cycles/`1 ms`, `480,000` cycles/`20 ms`):**
+- **21×6 Matrix Scan + 0-Tick Eager Debounce (`1,000.0 Hz`):** `~2,418` cycles (**`151.1 µs`** per `1 ms` tick, leaving `~849 µs` free every millisecond).
+- **Per-Keypress Reactive Hook (`rgb_notify_keypress`):** `~332` cycles (**`13.8 µs`**, rising key-down edge only — `0` cycles while idle or held).
+- **Thermal Heatmap (`Fn + 7`) Idle / Cooled:** `~810` cycles (**`33.8 µs`** once every `20 ms` = **`0.17%` CPU**, automatically skipping the `818.6 µs` WS2812B refresh once cooled to `#000414`!).
+- **Thermal Heatmap (`Fn + 7`) Active Typing (`ms 19` math + `ms 20` WS2812B flush):** `~5,061..7,299` math cycles (`210.9..304.1 µs` at `Br 4/4`) + `~19,646` WS2812B cycles (`818.6 µs` on the next `1 ms` tick) = **`~5.2%` CPU** (split across two `1 ms` frames so `1,000.0 Hz` scanning never drops a tick).
 
 ## Complete Onboard `Fn` Shortcut Map
 
@@ -104,7 +121,7 @@ You do **not** need to install SDCC, Python, drivers, or any flashing software t
 
 ```bash
 make all            # Build standalone 28 KiB 8051 firmware (SDCC) and chimera-km7-ctl (GCC)
-make check          # Run static safety assertions + uCsim 8051 boot & Esc-recovery simulation
+make check          # Run static disjoint-ISR audit + 7 uCsim 8051 tests + webcam homography self-test
 make flash          # Flash verified GPLv3 firmware via sinowisp
 make web            # Serve & open readme.html at http://127.0.0.1:8765/readme.html for WebHID
 make restore-stock  # Restore local stock OEM firmware backup if present
@@ -117,9 +134,9 @@ make restore-stock  # Restore local stock OEM firmware backup if present
 ./build/chimera-km7-ctl rgb spotlight 0         # Non-destructive 1-LED spotlight on Z00 (preserves custom RGB palette)
 ./build/chimera-km7-ctl rgb spotlight off       # Exit spotlight overlay & restore active RGB mode
 ./build/chimera-km7-ctl rgb zonemap             # Show which keys map to each physical LED Z00..Z23
-./build/chimera-km7-ctl rgb map-key ESC 0 --save
-python3 tools/webcam_map_leds.py --preview      # Snap framing check PNG with auto-detected 4 keyboard corners
-python3 tools/webcam_map_leds.py --save         # Run ~9s 24-LED webcam auto-calibration & save to EEPROM
+./build/chimera-km7-ctl rgb map-key ESC 12 --save
+python3 tools/webcam_map_leds.py --device /dev/video2 --preview  # Snap framing check PNG with auto-detected 4 corners
+python3 tools/webcam_map_leds.py --device /dev/video2 --save     # Run ~9s 24-LED webcam auto-calibration & save to EEPROM
 ./build/chimera-km7-ctl rgb mode ripple --color 00E5FF --speed 3 --save
 ./build/chimera-km7-ctl rgb mode heatmap --speed 2
 ./build/chimera-km7-ctl keymap set-fn H LEFT --save
@@ -127,7 +144,7 @@ python3 tools/webcam_map_leds.py --save         # Run ~9s 24-LED webcam auto-cal
 ./build/chimera-km7-ctl keymap dump
 ./build/chimera-km7-ctl macro speed 10 --save   # 1ms = 1000Hz fast stream; 5..20ms = KVM/RDP compat
 ./build/chimera-km7-ctl lock set --key PAUSE --password secret --save
-./build/chimera-km7-ctl macro set 1 --key Q --text "Hello from Chimera KM7 v2.5.0!\n" --save
+./build/chimera-km7-ctl macro set 1 --key Q --text "Hello from Chimera KM7 v2.5.3!\n" --save
 ./build/chimera-km7-ctl macro list
 ./build/chimera-km7-ctl keepawake set --mouse on --mouse-step 200 --mouse-interval 30 --boot-demo on
 ./build/chimera-km7-ctl keepawake demo
@@ -144,6 +161,9 @@ python3 tools/webcam_map_leds.py --save         # Run ~9s 24-LED webcam auto-cal
 python3 gui/chimera_km7_ui.py          # Launch GUI (Windows Tkinter or Linux Tkinter/GTK4)
 python3 gui/chimera_km7_ui.py --web    # Launch local WebHID server for readme.html
 python3 gui/chimera_km7_ui.py --cli info
+python3 gui/chimera_km7_ui.py --cli zonemap
+python3 gui/chimera_km7_ui.py --cli spotlight --zone 12
+python3 gui/chimera_km7_ui.py --cli spotlight-off
 python3 gui/chimera_km7_ui.py --cli set --mouse on --mouse-step 200 --save
 python3 gui/chimera_km7_ui.py --cli reload
 ```

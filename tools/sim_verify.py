@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """
-Pre-flash verification & benchmark suite for Chimera KM7 GPLv3 v2.5.0 8051 firmware:
+Pre-flash verification & benchmark suite for Chimera KM7 GPLv3 v2.5.3 8051 firmware:
 1. Static SDCC map, memory & ISR call-graph audit:
    - Zero non-zero XINIT/XISEG (no MOVX @Ri touch of P2)
    - Zero 3-byte generic pointer helpers (__gptrget / __gptrput eliminated!)

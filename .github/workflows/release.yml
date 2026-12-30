@@ -102,7 +102,7 @@ jobs:
             ### Included Release Assets
             | File | Purpose |
             | :--- | :--- |
-            | **`chimera_km7_webhid_studio.html`** | **Recommended:** Single-file Zero-Install WebHID Flasher, Webcam LED Mapper, Configurator & Manual (embeds `v2.5.2` firmware!) |
+            | **`chimera_km7_webhid_studio.html`** | **Recommended:** Single-file Zero-Install WebHID Flasher, Webcam LED Mapper, Configurator & Manual (embeds `v2.5.3` firmware!) |
             | `chimera_km7_gpl_isp.bin` | Standalone 28,672-byte `SH68F903A` ISP firmware binary (`0x0000..0x6FFF`) |
             | `chimera_km7_gpl_isp.hex` | Standalone Intel HEX `SH68F903A` ISP firmware image |
             | `chimera_km7_ui.py` | Zero-dependency Cross-Platform Python GUI + CLI + Local Web Server (Windows & Linux) |

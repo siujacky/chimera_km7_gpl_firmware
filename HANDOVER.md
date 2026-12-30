@@ -42,8 +42,11 @@ It is written specifically so that **the next AI agent or human firmware enginee
 | `releases/chimera_km7_webhid_studio.html` | Auto-generated standalone mirror of `readme.html` published to GitHub Releases & GitHub Pages |
 | `tools/make_image.py` | Builds `28,672 B` ISP `.bin`/`.hex` + `32,768 B` simulator `.bin`/`.hex` (with clean-room 15-byte open sim bootloader stub when `STOCK_BL=-`) and runs static binary safety assertions |
 | `tools/embed_firmware_html.py` | Embeds `build/chimera_km7_gpl_isp.bin` (Base64 + SHA-256) into `readme.html` and syncs `releases/` |
-| `tools/webcam_map_leds.py` | Zero-dependency stdlib Python + `ffmpeg` webcam 24-LED (`Z00..Z23`) <-> 104-key auto-calibrator (homography + dark-frame subtraction + multi-LED peak detection + diagnostic PNG) |
-| `tools/sim_verify.py` | Pre-flash gate: static `.map` zero-`__gptr*` check, static `.asm` disjoint ISR call-graph audit (`lcall/acall/ljmp/ajmp/sjmp`), and 7 `ucsim_51` tests (cold boot, `Esc` ISP recovery, cycle benchmark + 0-tick debounce, 3-LED lock blink, runtime ISP, locked ISP firewall + Numpad PIN unlock, and `v2.5.2` reactive Heatmap + non-destructive spotlight + dual-layer `Fn` + macro speed) |
+| `tools/webcam_map_leds.py` | Zero-dependency stdlib Python + `ffmpeg` webcam 24-LED (`Z00..Z23`) <-> 104-key auto-calibrator (full-pixel inverse-homography keycap+gap integration + automatic Linux V4L2 exposure lock + dark-frame subtraction + multi-LED peak detection + diagnostic PNG + `--self-test`) |
+| `tools/sim_verify.py` | Pre-flash gate: static `.map` zero-`__gptr*` check, static `.asm` disjoint ISR call-graph audit (`lcall/acall/ljmp/ajmp/sjmp`), and 7 `ucsim_51` tests (cold boot + `EP0CON`, `Esc` ISP recovery, cycle benchmark + 0-tick debounce, 3-LED lock blink, runtime ISP, locked ISP firewall + Numpad PIN unlock, and `v2.5.3` serpentine reactive Heatmap + non-destructive spotlight + solo `USBIF1_OVER` clearing + dual-layer `Fn` + macro speed) |
+| `.github/workflows/ci.yml` | Automated push / PR DevOps CI on Ubuntu 24.04 (`SDCC 4.2.0`): clean-room build, static disjoint-ISR audit, `uCsim` `Tests 1..7`, webcam `--self-test`, Python compile, and Node JS + Base64 SHA-256 parity check |
+| `.github/workflows/pages.yml` | Automatic deployment of single-file WebHID Studio (`readme.html` $\rightarrow$ `index.html`) to GitHub Pages HTTPS |
+| `.github/workflows/release.yml` | Tag-triggered (`v*`) Ubuntu 24.04 build, `uCsim` verification, `SHA256SUMS.txt` generation, and 8-asset GitHub Release publisher |
 | `udev/62-sinowealth-isp.rules` | Linux `uaccess` udev rules for rootless WebHID, Python UI, and C CLI access (`3402:0301` & `0603:1020`) |
 
 ---
@@ -75,7 +78,7 @@ flowchart LR
 
 | Address Range | 512 B Sector(s) | Size | Erased State | Purpose & Format |
 | :--- | :--- | :--- | :--- | :--- |
-| `0x0000..0x61FF` | `0x00..0x30` | `25,088 B` | `0x00` | **Application Code & `__code` Constants** (`v2.4.1` uses `24,323 B` on SDCC 4.6 / `24,869 B` on SDCC 4.2).Note: ISP bootloader rewrites `0x0000..0x0002` on flash and copies original `LJMP` to `0x6FFB..0x6FFD`. |
+| `0x0000..0x61FF` | `0x00..0x30` | `25,088 B` | `0x00` | **Application Code & `__code` Constants** (`v2.5.3` uses `24,406 B` / `0x5F55` on `SDCC 4.6.0` and links `< 0x6200` on Ubuntu 24.04 `SDCC 4.2.0`). Note: ISP bootloader rewrites `0x0000..0x0002` on flash and copies original `LJMP` to `0x6FFB..0x6FFD`. |
 | `0x6200..0x63FF` | `0x31` | `512 B` | `0x00` | **Text Macro Bank 0** — Header `4D 35 00 <chk>` + Slots `0..4` (`5 × 98 B = 490 B`). |
 | `0x6400..0x65FF` | `0x32` | `512 B` | `0x00` | **Text Macro Bank 1** — Header `4D 35 05 <chk>` + Slots `5..9` (`5 × 98 B = 490 B`). |
 | `0x6600..0x69FF` | `0x33..0x34` | `1,024 B` | `0x00` | **Wear-Leveled Settings Journal** — `32 × 32 B` append-only slots (`A5 5A <seq> ... <chk>`): RGB config, Win-Lock/WASD, Keep-Awake struct (`15 B`), `edit_zone`, `lock_slot ^ 0xFF`, `lock_use_fn | (typer_delay_ms << 2)`, and persistent `locked` bit. |
@@ -134,7 +137,31 @@ To erase a 512-byte sector or program a byte (`0 -> 1` bits) from running firmwa
 | **Rows `0..3`** | `0..3` | `P7.0, P7.1, P7.2, P7.3` | Active-low inputs (`P7PCR = 0xFF`) |
 | **Rows `4..5`** | `4..5` | `P5.3, P5.4` | Active-low inputs (`P5PCR = 0xFF`) |
 | **Indicator LEDs** | Num / Caps / Scroll | `P0.2`, `P0.3`, `P7.5` | **Active-low** (`0 = LED ON`, `1 = LED OFF`) |
-| **WS2812B RGB** | 24 Zones (`Z00..Z23`) | `P5.2` (`PIN_WS2812`) | **GRB** byte order (`Green, Red, Blue`); 24 MHz 1T cycle-counted assembly (`~86 µs` total flush) |
+| **WS2812B RGB** | 24 Zones (`Z00..Z23`) | `P5.2` (`PIN_WS2812`) | **GRB** byte order (`Green, Red, Blue`); 24 MHz 1T cycle-counted assembly (`~818.6 µs` total 24-packet flush; several zones drive 2–4 physical WS2812B LEDs wired in parallel on the PCB) |
+
+#### 2.5.1 Hardware-Calibrated 2-Row Clockwise Serpentine WS2812B PCB Map & `uCsim` Cycle Profile
+
+Optical dark-frame webcam calibration (`tools/webcam_map_leds.py`) + OEM firmware audit (`0x3DEC: CJNE A, #0x18`) established that the Chimera KM7 shifts out **strictly 24 WS2812B data packets (`Z00..Z23`)** routed in a **closed clockwise 2-row serpentine loop** around the PCB (baked into `__code` ROM `k_slot_to_zone[126]` in `firmware/rgb.c` as of `v2.5.3`, with closed-loop `Z23 <-> Z00` wrap):
+
+| PCB Loop Segment | Zones | Physical Keys Illuminated |
+| :--- | :--- | :--- |
+| **Bottom Half (Right $\rightarrow$ Left)** | `Z00..Z09` | `Z00`: `KP5, KP2` $\rightarrow$ `Z01`: `KP1, KP0, Right` $\rightarrow$ `Z02`: `Up, Down` $\rightarrow$ `Z03`: `RCtrl, Left` $\rightarrow$ `Z04`: `Enter, RShift, Fn, Menu, ;, ', /` $\rightarrow$ `Z05`: `L, M, ,, ., RAlt` $\rightarrow$ `Z06`: `Space, H, B, N` $\rightarrow$ `Z07`: `C, V` $\rightarrow$ `Z08`: `Z, X, A, S, LAlt` $\rightarrow$ `Z09`: `LShift, LCtrl, LWin` |
+| **Left Edge (Bottom $\rightarrow$ Top U-Turn)** | `Z10..Z12` | `Z10`: `CapsLock` $\rightarrow$ `Z11`: `Tab, Q` $\rightarrow$ `Z12`: ``Esc, `, 1`` |
+| **Top Half (Left $\rightarrow$ Right)** | `Z13..Z21` | `Z13`: `F1..F3, 2, 3, W, E, D` $\rightarrow$ `Z14`: `F4, 4..6, R, T, F, G` $\rightarrow$ `Z15`: `F5, F6, 7, 8, Y, U, J` $\rightarrow$ `Z16`: `F7, F8, 9, 0, I, O, K` $\rightarrow$ `Z17`: `F9, F10, -, =, P, [, ]` $\rightarrow$ `Z18`: `F11, F12, Bksp, \` $\rightarrow$ `Z19`: `PrtSc..PgDn` (9-key nav block) $\rightarrow$ `Z20`: `NumLk, KP/, KP7, KP8, KP4` $\rightarrow$ `Z21`: `KP*, KP-, KP9` |
+| **Right Edge (Top $\rightarrow$ Bottom Loop Close)** | `Z22..Z23` | `Z22`: `KP6, KP+` $\rightarrow$ `Z23`: `KP3, KP., KPEnt` *(wraps seamlessly back to `Z00`)* |
+
+**Cycle-Accurate `ucsim_51` Timing Profile (`v2.5.3` @ `24 MHz 1T`, `24,000` cycles/`1 ms`, `480,000` cycles/`20 ms`):**
+
+| Firmware Execution Path | When Executed | 8051 MCs (`uCsim`) | `24 MHz` `1T` Cycles | Time (`µs`) | `20 ms` CPU Share |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| `scan_matrix_1ms()` (21 cols + 0-tick debounce) | Every `1.000 ms` (`1,000.0 Hz`) | `1,612` | `~2,418` | `151.1 µs` | `15.11%` |
+| `rgb_notify_keypress(slot)` | Rising key-down edge only | `221` | `~332` | `13.8 µs` | `0.02%` (@ 15 keys/s) |
+| `rgb_prepare_20ms()` — **Heatmap Idle / Cooled** | `ms 19` (`s_heat[0..23] == 0`) | `540` | `~810` | `33.8 µs` | **`0.17%`** *(skips WS2812B flush!)* |
+| `rgb_prepare_20ms()` — **Heatmap Typing (`1–3` zones, `Br 4`)** | `ms 19` | `3,374` | `~5,061` | `210.9 µs` | `1.05%` *(math)* |
+| `rgb_prepare_20ms()` — **Heatmap Heavy `12-Key` (`Br 4` / `Br 3`)** | `ms 19` | `4,866` / `6,858` | `~7,299` / `~10,287` | `304.1` / `428.6 µs` | `1.52%` / `2.14%` *(math)* |
+| `rgb_prepare_20ms()` — **Rainbow Wave (`Br 4` / `Br 3`)** | `ms 19` | `3,589` / `5,581` | `~5,384` / `~8,372` | `224.3` / `348.8 µs` | `1.12%` / `1.74%` *(math)* |
+| `rgb_prepare_20ms()` — **Reactive Ripple (4 waves, `Br 4`)** | `ms 19` | `2,377` | `~3,566` | `148.6 µs` | `0.74%` *(math)* |
+| `ws2812_send_24()` — **24-LED `P5.2` Bit-Bang** | `ms 20` *(only when `s_need_flush == 1`)* | `13,097` | `~19,646` | `818.6 µs` | `4.09%` *(0% when Heatmap idle)* |
 
 ### 2.6 USB SIE Hardware Endpoints & Composite HID Multiplexing
 
@@ -142,7 +169,24 @@ To erase a 512-byte sector or program a byte (`0 -> 1` bits) from running firmwa
 | :--- | :--- | :--- | :--- |
 | **EP0 OUT / IN** | `0x1100` / `0x1108` | `8 B` | Control transfers, `SET_REPORT` / `GET_REPORT` for Feature Reports `0x05` (`6 B` ISP) and `0x08` (`33 B` Vendor Control/Telemetry) |
 | **EP1 IN** | `0x1120` | `16 B` | **Interface 0 (`bInterval = 1 ms`):** Boot-protocol `8 B` 6KRO Keyboard |
-| **EP2 IN** | `0x1180` | `64 B` | **Interface 1 (`bInterval = 1 ms`):** Composite HID multiplexing:<br>• `0x01`: System Control<br>• `0x02`: Consumer Media Keys (`3 B`)<br>• `0x03`: Relative USB Mouse (`5 B`: `[0x03, btns, dx, dy, wheel]`)<br>• `0x05`: Feature Report — Sino Wealth ISP Trigger (`[0x05, 0x75, 0, 0, 0, 0]`)<br>• `0x06`: `22 B` NKRO Keyboard (`[0x06, mods, 20-byte 160-bit usage bitmap]`)<br>• `0x08`: Feature Report — `33 B` Stock + GPLv3 Extended Control (`0xA0..0xD4`) |
+| **EP2 IN** | `0x1180` | `64 B` | **Interface 1 (`bInterval = 1 ms`):** Composite HID multiplexing:<br>• `0x01`: System Control<br>• `0x02`: Consumer Media Keys (`3 B`)<br>• `0x03`: Relative USB Mouse (`5 B`: `[0x03, btns, dx, dy, wheel]`)<br>• `0x05`: Feature Report — Sino Wealth ISP Trigger (`[0x05, 0x75, 0, 0, 0, 0]`)<br>• `0x06`: `22 B` NKRO Keyboard (`[0x06, mods, 20-byte 160-bit usage bitmap]`)<br>• `0x08`: Feature Report — `33 B` Stock + GPLv3 Extended Control (`0xA0..0xD5`) |
+
+### 2.7 Vendor Feature Report `0x08` (`33 B`) Opcode Summary
+
+| Opcode | Name | Purpose |
+| :--- | :--- | :--- |
+| `GET_REPORT(0x08)` *(default)* | Device Info Telemetry | Signature `8D F8`, `zones=24`, `ver = [4].[5].[27]` (`2.5.3`), RGB state, status/lock flags `[13]`, `"GPLv3"` `[14..18]`, `save_gen [19]`, `dirty [20]`, `edit_zone [21]`, `lock_slot [22]`, `pwd_len [23]`, `macro_count [24]`, `lock_use_fn [25]`, `typer_delay_ms [26]` |
+| `0x08` / `0x09` / `0x0D` | Stock OEM / HYTE Compat | 3-packet 24-zone RGB stream (`0x08 0xF8`), SW/HW mode switch (`0x09 0xF9`), stock register write (`0x0D`) |
+| `0xA0` | `CMD08_GPL_SET_RGB` | Set RGB `mode (0..7)`, `brightness (0..4)`, `speed (0..4)`, `r, g, b`, `color_idx`, `save_flag` |
+| `0xA1` | `CMD08_GPL_SET_ZONE` | Paint custom zone (`flush=0/1`) **or** non-destructive spotlight overlay (`flush=2` spotlight `0..23`/`0xFF`, `flush=3` exit spotlight) |
+| `0xA2` | `CMD08_GPL_READ_ZONES` | Query 9 RGB zones starting at `start_zone` (`arg2=0` live displayed RGB, `arg2=1` saved `g_custom_*` palette) |
+| `0xA3` | `CMD08_GPL_SET_LOCKS` | Set `Win-Lock`, `WASD-Swap`, `RGB Mute`, `edit_zone`, `save_flag` |
+| `0xA4` / `0xA5` | `READ_ZMAP` / `WRITE_ZMAP` | Read or write 28-byte chunks of `g_slot_to_zone[126]` (`0xA5` `save_flag=1` persists `"ZM"` in Sector `0x36 @ 0x6CA0`) |
+| `0xB0` / `0xB1` / `0xB2` | Keymap Read / Write / Flash | Read 7×4 B dual-layer slots (`0xB0`), write Base/Fn/Both layers (`0xB1`), or Save (`1`)/Reset (`2..3`)/Reload (`4`) NVM (`0xB2`) |
+| `0xC0` / `0xC1` / `0xC2` | Keep-Awake Set / Get / Trigger | Configure Mouse (`1..1000 px`) + NumLock keep-awake (`0xC0`), read live countdowns (`0xC1`), or trigger Demo / Type-Config / Type-Guide (`0xC2`) |
+| `0xD0` / `0xD1` | Security Control / Status | Lock Now (`1`), Set Password (`2`, write-only!), Clear Password (`3`), Set Lock Key (`4`), or read lock metadata (`0xD1`, never returns password bytes) |
+| `0xD2` / `0xD3` / `0xD4` | Text Macro Read / Write / Play | Chunked read (`0xD2`) / write (`0xD3`, 16-bit bounds checked) / trigger (`0xD4`) for 10 × 96-char `Fn + Key` text macros |
+| `0xD5` | `CMD08_GPL_SET_TYPER` | Set macro & text-streamer inter-key phase delay `1..20 ms` (`save_flag` persists in EEPROM journal byte `29` bits `2..7`) |
 
 ---
 
@@ -178,7 +222,7 @@ To erase a 512-byte sector or program a byte (`0 -> 1` bits) from running firmwa
   2. Ubuntu 24.04's `uCsim` prints modified memory cells on `set memory iram ...` and interleaves echoed stdin commands with dump output without leading newlines, breaking `^0x...`-anchored regexes.
 - **The Solution:**
   1. Compacted ROM to `24,323 B` on `SDCC 4.6.0` (`24,869 B` on `SDCC 4.2.0`), leaving headroom on both compilers.
-  2. Made `tools/sim_verify.py` regexes unanchored with `\s{8,}...\s+\.` and tolerant of `set memory` echo.
+  2. Made `tools/sim_verify.py` regexes unanchored with `\s{8,}([0-9a-fA-F]{2})\s+\S` (matching both printable ASCII bytes like `0x42 'B'` and `.`) and tolerant of `set memory` echo.
   3. **Always run the Ubuntu 24.04 container pre-release check** (command in Section 4) before tagging any release!
 
 ### Lesson 6: Integer Wraparound, Untypeable Passwords, Banner-Blink Readback & Locked ISP Bypass (`v2.4.1` Audit)
@@ -208,7 +252,7 @@ Verify in the output:
 - `Verified ZERO generic-pointer helpers (__gptrget/__gptrput completely eliminated!)`
 - `Verified 100% DISJOINT call graphs: _main(...), _usb_isr(...), _timer2_isr(0 callees)!`
 - `Compiled code footprint` is **`<= 24,450 bytes`** on SDCC 4.6 (`< 0x6200` / `25,088 bytes` on SDCC 4.2), and `Stack starts at ...` has **`>= 110 bytes`** available.
-- All 6 `uCsim` tests (`Test 1`..`Test 6`) print `PASS`.
+- All 7 `uCsim` tests (`Test 1`..`Test 7`) and `webcam_map_leds.py --self-test` print `PASS`.
 
 ### Step 2: Reproducible `ubuntu:24.04` (`SDCC 4.2.0`) CI Container Check
 Before pushing a `v*` release tag, always verify inside Ubuntu 24.04 so GitHub Actions `ubuntu-latest` is guaranteed green:
@@ -251,17 +295,17 @@ make flash
 ```
 
 ### Step 5: Tag & Verify GitHub Release
-1. Bump `CHIMERA_FW_VER_*` in `firmware/protocol.h`, `bcdDevice` in `firmware/usb.c`, `EMBEDDED_FW_VER` in `tools/embed_firmware_html.py`, and version strings in `readme.html`, `README.md`, and `.github/workflows/release.yml`.
-2. Re-run `make all` so `readme.html` and `releases/chimera_km7_webhid_studio.html` embed the fresh binary and SHA-256.
+1. Bump `CHIMERA_FW_VER_*` in `firmware/protocol.h`, `bcdDevice` in `firmware/usb.c`, and version strings in `firmware/typer.c`, `cli/chimera-km7-ctl.c`, `gui/chimera_km7_ui.py`, `readme.html`, `README.md`, and `.github/workflows/release.yml` (`tools/embed_firmware_html.py` automatically syncs `EMBEDDED_FW_VER` from `firmware/protocol.h`).
+2. Re-run `make all && make check` so `readme.html` and `releases/chimera_km7_webhid_studio.html` embed the fresh binary and SHA-256.
 3. Commit to `main`, create an annotated tag `git tag -a vX.Y.Z -m "..."`, and push `origin main` + `origin vX.Y.Z`.
-4. Confirm `.github/workflows/release.yml` finishes with `conclusion=success` and verify `SHA256SUMS.txt` on the published GitHub Release.
+4. Confirm all three GitHub Actions workflows (`ci.yml`, `pages.yml`, and `release.yml`) finish with `conclusion=success` and verify `SHA256SUMS.txt` on the published GitHub Release.
 
 ---
 
-## 5. `v2.5.0` Architecture Notes & Future Headroom
+## 5. `v2.5.x` (`v2.5.0..v2.5.3`) Architecture Notes & Future Headroom
 
-- **Lessons Added in `v2.5.0`:**
-  1. **Non-Linear PCB Column Routing vs Physical RGB Zones:** Electrical columns `0..20` do **not** run left-to-right across the keyboard chassis (e.g., `Caps Lock` Slot `114` is Col 19 `P6.1` at left edge `Z00`, while `Right Shift` Slot `3` is Col 0 `P1.4` at `Z14`). Reactive per-key lighting must map `slot -> zone` through `k_slot_to_zone[126]` in `__code`, and suppress `rgb_notify_keypress()` while locked or recording passwords to prevent visual side-channel leaks.
+- **Lessons Added in `v2.5.0..v2.5.3`:**
+  1. **Non-Linear PCB Column Routing & Clockwise 2-Row Serpentine RGB Chain:** Electrical columns `0..20` do **not** run left-to-right across the keyboard chassis, and the 24 WS2812B zones (`Z00..Z23`) run in a clockwise 2-row serpentine loop (`Caps Lock` Slot `114` is Col 19 `P6.1` at left-edge `Z10`, while `Right Shift` Slot `3` is Col 0 `P1.4` at `Z04`). Reactive per-key lighting maps `slot -> zone` through `g_slot_to_zone[126]` (initialized from ROM `k_slot_to_zone[126]` and optionally overridden by `"ZM"` in Sector `0x36`), wraps mod-24 across `Z23 <-> Z00`, and suppresses `rgb_notify_keypress()` while locked or recording passwords to prevent visual side-channel leaks.
   2. **Avoid `%` with `1u` on SDCC `mcs51`:** Writing `(u8 + 1u) % N` promotes `u8` to 16-bit `unsigned int` (because `1u` is 16-bit), pulling SDCC's `__moduint` division library (`~240 B`) into ROM! Simple wrap comparisons (`if (++x >= N) x = 0;`) link **zero** `__div*` / `__mod*` helpers.
   3. **`tools/make_image.py` Keymap Regex Invariant:** `parse_keymap_from_c()` parses `k_default_keymap` using literal `0x([0-9A-Fa-f]{2})u?` 4-tuples (`128` entries). Always write hex literals (e.g. `{ 0xFEu, 0x00u, 0x3Au, 0x01u }`), never symbolic `#define` names, inside `k_default_keymap` in `firmware/keymap.c`.
   4. **`SH68F903A` USB SIE `USBIF1_OVER` & `EP0CON` Hardware Rules (`v2.5.2`):**
@@ -269,6 +313,6 @@ make flash
      - `SH68F903A` requires `EPCON_OEPRDY == 1` (`0x01`) in `EP0_IDLE` to receive `SETUP` packets, and does **not** auto-clear `EPCON_IEPSTL | EPCON_OEPSTL` on `SETUP` — always clear STALL bits on `USBIF1_SETUP` and re-arm `ep0_arm_rx()` (`USBIF1 &= ~USBIF1_OVER; EP0CON |= EPCON_OEPRDY`) upon `EP0_STATUS_IN` / `EP0_STATUS_OUT` completion (`OEM 0x3C87` / `0x2F5A`).
   5. **Non-Destructive Hardware Spotlight (`CMD08_GPL_SET_ZONE = 0xA1`, `flush_flag = 2 / 3`) & Factory Serpentine PCB Map (`v2.5.3`):** Calibration & webcam sweeps must use `SET_ZONE_FLUSH_SPOTLIGHT` (`2`) and `SET_ZONE_FLUSH_SPOT_EXIT` (`3`) so `g_spot_frames` overlays the live WS2812B frame without mutating `g_rgb_cfg.mode`, `g_custom_r/g/b[24]`, or `g_nvm_dirty`. The ROM default `k_slot_to_zone[126]` in `firmware/rgb.c` now encodes the real webcam-calibrated clockwise 2-row serpentine PCB WS2812B chain (`Z00..Z09` bottom right-to-left $\rightarrow$ `Z10..Z12` left edge `CapsLk/Tab/Esc` $\rightarrow$ `Z13..Z21` top left-to-right $\rightarrow$ `Z22..Z23` right Numpad, with closed-loop `Z23 <-> Z00` wrap).
 - **Current Resource Headroom (`v2.5.3`):**
-  - **Code Flash (`0x0000..0x61FF`):** `24,367 / 25,088 B` (`0x5F2E < 0x6200` on `SDCC 4.6.0`, fits within `< 0x6200` on Ubuntu 24.04 `SDCC 4.2.0`; `0` `__gptr*`, `0` `__div*`/`__mod*`). If adding major features in `v2.6+`, either install upstream SDCC `4.4+` in `.github/workflows/*.yml` (`+550 B` headroom) or dictionary-compress `k_quick_guide[]` (`+250 B`).
+  - **Code Flash (`0x0000..0x61FF`):** `24,406 / 25,088 B` (`0x5F55 < 0x6200` on `SDCC 4.6.0`, verified `< 0x6200` on Ubuntu 24.04 `SDCC 4.2.0` CI; `0` `__gptr*`, `0` `__div*`/`__mod*`). If adding major features in `v2.6+`, either install upstream SDCC `4.4+` in `.github/workflows/*.yml` (`+550 B` headroom) or dictionary-compress `k_quick_guide[]` (`+250 B`).
   - **Internal Stack (`IRAM`):** `113 B` dedicated hardware stack.
   - **External RAM (`XRAM`):** `1,074 B` free (`3,022 / 4,096 B` used, including live-editable `g_slot_to_zone[126]`).

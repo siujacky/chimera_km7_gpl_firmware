@@ -761,7 +761,7 @@ static int cmd_rgb_zonemap(int fd)
 static void print_usage(const char *prog)
 {
     printf(
-        "chimera-km7-ctl v2.5.2 (GPLv3) — Linux Control CLI for iBUYPOWER Chimera KM7 (3402:0301)\n\n"
+        "chimera-km7-ctl v2.5.3 (GPLv3) — Linux Control CLI for iBUYPOWER Chimera KM7 (3402:0301)\n\n"
         "Usage:\n"
         "  %s info\n"
         "  %s rgb mode <off|wave|static|breathe|spectrum|custom|ripple|heatmap> [--brightness 0..4] [--speed 0..4] [--color RRGGBB] [--save]\n"
@@ -807,7 +807,7 @@ int main(int argc, char **argv)
         return 0;
     }
     if (!strcmp(argv[1], "-V") || !strcmp(argv[1], "--version")) {
-        printf("chimera-km7-ctl 2.5.2 (GNU GPLv3+)\n");
+        printf("chimera-km7-ctl 2.5.3 (GNU GPLv3+)\n");
         return 0;
     }
 
