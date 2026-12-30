@@ -1,0 +1,269 @@
+# Chimera KM7 GPLv3 Firmware — Hardware Reference, Lessons Learned & Next-AI Handover Guide
+
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
+This document is the complete **engineering handover, silicon hardware map, reverse-engineering reference, and hard-won lessons-learned playbook** for the **iBUYPOWER Chimera KM7** open-source GPLv3 firmware (`v2.4.1`) and host tooling (`WebHID Studio`, `chimera-km7-ctl`, `chimera_km7_ui.py`).
+
+It is written specifically so that **the next AI agent or human firmware engineer** can pick up this repository cold and safely modify, verify, flash, and release new firmware **without bricking the keyboard, corrupting 8051 ISR RAM, breaking clean-room GPLv3 licensing, or tripping SDCC compiler traps**.
+
+---
+
+## 1. Quick Orientation for the Next AI Agent
+
+### 1.1 Critical Non-Negotiable Hardware & Licensing Invariants
+
+> [!CAUTION]
+> **Read these 7 invariants before editing any file in `firmware/` or `tools/`:**
+> 1. **Never Touch `>= 0x6E00` from Firmware or Image Builders:** On `SH68F903A`, `0x7000..0x7FFF` is the factory USB HID ISP bootloader (`0603:1020`), and **`0x6FFB..0x6FFD`** (inside 512-byte Sector `0x37`, `0x6E00..0x6FFF`) is the relocated application boot `LJMP` written by the ISP bootloader during flashing. `0x6E00..0x6FFF` in `build/chimera_km7_gpl_isp.bin` **must** remain all `0x00`, and `ssp_erase_sector()` / `ssp_write_byte()` **must** stay hard-clamped to `0x6200..0x6DFF` (Sectors `0x31..0x36`).
+> 2. **Keep `check_boot_escape_hatch()` First in `main()` (Before `nvm_init()` & `usb_init()`):** Holding physical **`Esc`** (`Col 1 = P1.5`, `Row 2 = P7.2`) while plugging in the USB cable jumps directly to `0x7B00` (`A=0x5A, B=0xA5`) before EEPROM/lock state loads. This is the unbrickable hardware recovery and forgotten-password wipe path.
+> 3. **SH68F903A Flash Polarity is Inverted (`0x00` = Erased, `0 -> 1` = Programmed):** Erasing a 512-byte sector sets all bytes to **`0x00`** (NOT `0xFF`!), and byte programming (`SSP_CMD_PROGRAM = 0x6E`) sets bits `0 -> 1`.
+> 4. **Keep `_main`, `_usb_isr`, and `_timer2_isr` Call Graphs 100% Disjoint:** Under SDCC `--model-small`, non-reentrant locals and 2nd+ parameters live at fixed `DSEG`/`OSEG` addresses (not on the hardware stack). Any function called by both `main()` and `usb_isr()` will corrupt RAM on interrupt preemption. `tools/sim_verify.py` statically parses every `.asm` file and fails the build if *any* callee overlaps.
+> 5. **Strict Clean-Room GPLv3 Boundary:** Never read, copy bytes from, or commit proprietary OEM binary backups (such as `../chimera_km7_firmware.bin` or `../chimera_km7_bootloader.bin` outside the repo). Always ensure `make clean && make all STOCK_BL=- && make check STOCK_BL=-` passes with zero external binaries.
+> 6. **Stay Within the `SDCC 4.2.0` (`ubuntu-latest` CI) Code Ceiling (`< 0x6200` = `25,088 B`):** Local `SDCC 4.6.0` emits ~550 B smaller code than Ubuntu 24.04's `SDCC 4.2.0`. Keep local `SDCC 4.6.0` code footprint **`<= 24,450 B`** (`0x5F82`) so `SDCC 4.2.0` stays safely below `0x6200` (`25,088 B`).
+> 7. **Live Desk Keyboard Etiquette:** Never run `lock now` during automated tests (unlocking requires physical typing on the desk keyboard), grab `evdev` (`EVIOCGRAB`) when streaming test macros so stray text isn't typed into the user's active window, and always finish hardware test runs with `./build/chimera-km7-ctl reset --save`.
+
+### 1.2 Repository Map
+
+| Path | Role |
+| :--- | :--- |
+| `firmware/sh68f903a.h` | Clean-room SFR, GPIO bit, Timer2, SSP Flash, and USB SIE XRAM (`0x1100..0x11BF`) definitions for **Sino Wealth `SH68F903A` (`BYK903`)** |
+| `firmware/protocol.h` | Shared C header (`SDCC` + `GCC`) defining USB VID:PID (`3402:0301`), HID Report IDs (`0x01..0x08`), and Vendor Report `0x08` opcodes (`0xA0..0xD4`) |
+| `firmware/main.c` | Custom `__sdcc_external_startup()`, 24 MHz PLL init, `check_boot_escape_hatch()`, `1,000.0 Hz` Timer2 tick, `151 µs` 21-col scan, 0-tick eager 5 ms debounce, `Fn`-layer latch, and NKRO/6KRO report builder |
+| `firmware/usb.c` / `usb.h` | Interrupt-driven EP0/EP1/EP2 USB HID stack, composite descriptors, locked-state `[0x05, 0x75]` ISP firewall, and zero-`DSEG` `handle_vendor08_rx_isr()` / `build_vendor08_tx()` |
+| `firmware/rgb.c` / `rgb.h` | Split-phase `50 Hz` (`ms 19` math / `ms 20` cycle-accurate 24 MHz 1T `P5.2` assembly bit-bang) 24-zone WS2812B engine + 1-arg `rgb_banner()` feedback overlays |
+| `firmware/keymap.c` / `keymap.h` | Complete 21×6 (`126`-slot) default Chimera KM7 matrix map + bounded `ssp_erase_sector()` / `ssp_write_byte()` (`0x6200..0x6DFF` only) |
+| `firmware/nvm.c` / `nvm.h` | Explicit `Fn + S` persistence manager & 32-slot wear-leveled settings journal (`0x6600..0x69FF`) with atomic `EA = 0` `g_nvm_dirty` snapshot |
+| `firmware/security.c` / `security.h` | Persistent Keyboard Password Lock (`1..16` keys, write-only Vault @ `0x6C80`), custom Lock Key, Numpad canonicalization, 3-LED `~4 Hz` warning blink, and constant-time unlock check |
+| `firmware/macro.c` / `macro.h` | 10-slot `Fn + Key` Text Macro onboard recorder (`Fn + Tab`) and 2-sector Flash storage (`0x6200..0x65FF`, up to `96` ASCII chars per slot) |
+| `firmware/typer.c` / `typer.h` | `1,000 Hz` Caps-Lock-aware ASCII-to-HID text streamer (`Fn + P` live config, `Fn + H` quick guide, and `Fn + Key` macro playback) |
+| `cli/chimera-km7-ctl.c` | Zero-dependency native Linux `hidraw` C11 CLI (`-Wall -Wextra -Werror`) |
+| `gui/chimera_km7_ui.py` | Zero-dependency cross-platform Python GUI (`Tkinter`), CLI (`--cli`), and localhost WebHID/Linux `sinowisp` ISP bridge (`--web`, CSRF-hardened) |
+| `readme.html` | Interactive Single-File WebHID Configurator, 104-Key Visual Map, Keymap Inspector, and Browser ISP Flasher (embeds Base64 `28,672 B` firmware + WebCrypto SHA-256 check) |
+| `releases/chimera_km7_webhid_studio.html` | Auto-generated standalone mirror of `readme.html` published to GitHub Releases & GitHub Pages |
+| `tools/make_image.py` | Builds `28,672 B` ISP `.bin`/`.hex` + `32,768 B` simulator `.bin`/`.hex` (with clean-room 15-byte open sim bootloader stub when `STOCK_BL=-`) and runs static binary safety assertions |
+| `tools/embed_firmware_html.py` | Embeds `build/chimera_km7_gpl_isp.bin` (Base64 + SHA-256) into `readme.html` and syncs `releases/` |
+| `tools/sim_verify.py` | Pre-flash gate: static `.map` zero-`__gptr*` check, static `.asm` disjoint ISR call-graph audit, and 6 `ucsim_51` tests (cold boot, `Esc` ISP recovery, cycle benchmark + 0-tick debounce, 3-LED lock blink, runtime ISP, and locked ISP firewall + Numpad PIN unlock) |
+| `udev/62-sinowealth-isp.rules` | Linux `uaccess` udev rules for rootless WebHID, Python UI, and C CLI access (`3402:0301` & `0603:1020`) |
+
+---
+
+## 2. Complete Hardware & Silicon Architecture (`iBUYPOWER Chimera KM7`)
+
+### 2.1 MCU, Clocking & Boot Chain
+
+- **Keyboard USB Identity (Application Mode):** `VID:PID = 0x3402:0x0301` (*iBUYPOWER Chimera KM7* / OEM HYTE Nexus signature `0x8D 0xF8`, 24 RGB zones).
+- **ISP Bootloader USB Identity:** `VID:PID = 0x0603:0x1020` (*Sino Wealth USB HID ISP Device*, endpointless EP0 HID Feature Report protocol compatible with [`sinowisp`](https://github.com/karstx/sinowisp) `--platform sh68f881`).
+- **MCU Silicon:** **Sino Wealth `SH68F903A`** (package marking **`BYK903`**), high-speed **1T 8051** core running at **24 MHz** from internal oscillator + PLL (`REGCON = 0x01` $\rightarrow$ `CLKCON = 0x08` $\rightarrow$ `PLLCON = 0x02` $\rightarrow$ `PLLCON = 0x03` $\rightarrow$ `CLKCON = 0x0C`).
+  - **Code / Data Flash:** `32 KiB` total (`0x0000..0x7FFF`), organized in **512-byte SSP erase sectors**.
+  - **Internal RAM (`IRAM`):** `256 B` (`0x00..0x7F` direct `DSEG`/`BSEG`, `0x80..0xFF` indirect `ISEG` + downward/upward hardware stack `SP`).
+  - **External On-Chip RAM (`XRAM`):** `4,096 B` general-purpose (`0x0000..0x0FFF`) + dedicated dual-port USB SIE endpoint buffers at **`0x1100..0x11BF`**.
+  - **Watchdog Timer (`WDT`):** Always active in hardware option bits; kick regularly via `RSTSTAT = 0x00` (`wdt_kick()`).
+
+```mermaid
+flowchart LR
+    POR["Power-On / USB Reset"] --> BL["0x7000: Hardware ISP Bootloader (4 KiB)"]
+    BL -- "Valid App Enabled" --> Reloc["0x6FFB: Relocated LJMP ResetEntry"]
+    Reloc --> Startup["__sdcc_external_startup() (Clear IRAM + 4K XRAM, return 1)"]
+    Startup --> Esc{"Esc Held 60 ms? (P1.5 Low -> P7.2 Low)"}
+    Esc -- "Yes (Failsafe)" --> ISP["0x7B00 (A=0x5A, B=0xA5) -> 0603:1020 ISP Mode"]
+    Esc -- "No" --> NVM["nvm_init() -> usb_init() -> EA=1 -> 1,000.0 Hz Main Loop"]
+    NVM -- "Unlocked [0x05, 0x75] or Fn+Bksp+Esc" --> ISP
+```
+
+### 2.2 Flash & EEPROM Memory Map (`32 KiB`, `0x0000..0x7FFF`)
+
+| Address Range | 512 B Sector(s) | Size | Erased State | Purpose & Format |
+| :--- | :--- | :--- | :--- | :--- |
+| `0x0000..0x61FF` | `0x00..0x30` | `25,088 B` | `0x00` | **Application Code & `__code` Constants** (`v2.4.1` uses `24,323 B` on SDCC 4.6 / `24,869 B` on SDCC 4.2).Note: ISP bootloader rewrites `0x0000..0x0002` on flash and copies original `LJMP` to `0x6FFB..0x6FFD`. |
+| `0x6200..0x63FF` | `0x31` | `512 B` | `0x00` | **Text Macro Bank 0** — Header `4D 35 00 <chk>` + Slots `0..4` (`5 × 98 B = 490 B`). |
+| `0x6400..0x65FF` | `0x32` | `512 B` | `0x00` | **Text Macro Bank 1** — Header `4D 35 05 <chk>` + Slots `5..9` (`5 × 98 B = 490 B`). |
+| `0x6600..0x69FF` | `0x33..0x34` | `1,024 B` | `0x00` | **Wear-Leveled Settings Journal** — `32 × 32 B` append-only slots (`A5 5A <seq> ... <chk>`): RGB config, Win-Lock/WASD, Keep-Awake struct (`15 B`), `edit_zone`, `lock_slot ^ 0xFF`, `lock_use_fn`, and persistent `locked` bit. |
+| `0x6A00..0x6BFF` | `0x35` | `512 B` | Preloaded | **126-Slot Matrix Keymap** — `128 × 4 B` (`[flags, mod_mask, hid_code, aux]`; slot `127` magic `A5 5A 4B 4D`). Pre-populated at build time from `k_default_keymap` in `firmware/keymap.c`. |
+| `0x6C00..0x6DFF` | `0x36` | `512 B` | `0x00` | **Co-Managed Sector `0x36`:**<br>• `0x6C00..0x6C77`: 24-Zone Custom RGB Palette (`0xAA`, header `A5 5A` @ `+16`, `24 × 3 B` @ `+32`)<br>• `0x6C80..0x6C93`: **Write-Only Password Vault** (`50 57 <len> <chk> <kc0..kc15>`) |
+| `0x6E00..0x6FFF` | `0x37` | `512 B` | `0x00` | **Bootloader-Managed Relocation Sector — DO NOT ERASE OR WRITE AT RUNTIME!** Contains relocated app `LJMP` at `0x6FFB..0x6FFD` written by `sinowisp` / ISP bootloader. |
+| `0x7000..0x7FFF` | Hardware-Protected | `4,096 B` | Factory ROM | **Sino Wealth USB HID ISP Bootloader (`0603:1020`)**; software entry point **`0x7B00`** (`A = 0x5A`, `B = 0xA5`; lands at `0x7B0A` on valid key, warm-resets to `0x7000` on wrong key). |
+
+### 2.3 SSP Self-Programming Unlock Sequence (`firmware/keymap.c`)
+
+To erase a 512-byte sector or program a byte (`0 -> 1` bits) from running firmware:
+1. Disable interrupts (`saved_ea = EA; EA = 0;`) and kick watchdog (`RSTSTAT = 0`).
+2. Set `FLASHCON = 0`.
+3. For **512-byte Sector Erase** (`sector_512b` in `0x31..0x36`):
+   - `XPAGE = (uint8_t)(sector_512b << 1);` (upper byte of `sector_512b * 512`)
+   - `IB_OFFSET = 0;`
+   - `IB_CON1 = 0xE6;` (`SSP_CMD_ERASE`)
+4. For **Byte Program** (`addr` in `0x6200..0x6DFF`):
+   - `XPAGE = (uint8_t)(addr >> 8);`
+   - `IB_OFFSET = (uint8_t)(addr & 0xFF);`
+   - `IB_DATA = val;`
+   - `IB_CON1 = 0x6E;` (`SSP_CMD_PROGRAM`)
+5. Execute the exact 4-step hardware unlock key sequence followed by 4 `NOP`s (CPU stalls automatically while Flash operation completes, ~18 ms for erase, ~30 µs for byte write):
+   ```c
+   IB_CON2 = 0x05u;
+   IB_CON3 = 0x0Au;
+   IB_CON4 = 0x09u;
+   IB_CON5 = 0x06u;
+   __asm nop __endasm; __asm nop __endasm; __asm nop __endasm; __asm nop __endasm;
+   IB_CON1 = 0u; IB_CON2 = 0u; IB_CON3 = 0u; IB_CON4 = 0u; IB_CON5 = 0u;
+   ```
+6. Restore `EA = saved_ea;` and kick watchdog.
+
+### 2.4 Non-Standard Interrupt Vectors & Timer 2 (`1,000.0 Hz`)
+
+> [!WARNING]
+> **Sino Wealth `SH68F903A` Interrupt Vector Trap:** Unlike standard Intel 8052 MCUs (where Timer 2 is Vector 5 @ `0x002B` and `ET2` is `IE.5`), on **`SH68F903A`**:
+> - **Timer 2 is Interrupt Vector `0` (`0x0003`)**, enabled by **`ET2` = `IEN0.0` (`0xA8` bit 0)**!
+> - **USB SIE is Interrupt Vector `7` (`0x003B`)**, enabled by **`IEN1_EUSB` = `IEN1.0` (`0xA9` bit 0)**!
+
+- **Timer 2 Reload Calculation:** `24 MHz / 12 = 2.000 MHz` Timer2 input clock; `RCAP2H:RCAP2L = 0xF82F` (`65536 - 63535 = 2001` $\rightarrow$ `2000` ticks in 16-bit auto-reload mode) = **`1.000 ms` (`1,000.0 Hz`)**.
+
+### 2.5 Exact 21×6 Key Matrix, Indicator LEDs & 24-Zone WS2812B Pinout
+
+- **Matrix Scanning Topology:** **21 Columns × 6 Rows = 126 slots** (`slot = col * 6 + row`).
+  - Idle state: all 21 column pins configured as **inputs with internal pull-ups** (`PxCR` bit = `0`, `PxPCR` bit = `1`, `Px` latch bit = `1`) so dual-key presses without diodes or across shared traces cannot short push-pull outputs together.
+  - Active strobe (`sample_col_fast()`): drive **one** column output LOW (`PxCR |= mask; Px &= ~mask`), wait `~1.0 µs` RC settle, dual-sample `P7` (`Row 0..3` = `~P7 & 0x0F`) and `P5` (`Row 4..5` = `(~P5 << 1) & 0x30`) separated by 4 `NOP`s (`r1 & r2` EMI glitch filter), then release the column back to pulled-up input (`Px |= mask; PxCR &= ~mask`). Total 21-column scan + 0-tick eager debounce takes **`2,418` cycles (`~151.1 µs`)**, leaving `~849 µs` per `1 ms` frame!
+
+| Matrix Axis | Index | MCU GPIO Pin | Notes |
+| :--- | :--- | :--- | :--- |
+| **Columns `0..1`** | `0, 1` | `P1.4, P1.5` | `Col 1, Row 2` (Slot `8`) = **`Escape`** (cold-boot ISP recovery pin!) |
+| **Columns `2..7`** | `2..7` | `P2.0 .. P2.5` | **Why `__sdcc_external_startup()` MUST return `1`:** `P2` is matrix columns, NOT an `XDATA` page latch! |
+| **Columns `8..13`** | `8..13` | `P3.0 .. P3.5` | `Col 10, Row 1` (Slot `61`) = **`Backspace`** (`Fn + Backspace + Esc` = runtime ISP) |
+| **Columns `14..17`** | `14..17` | `P1.3, P1.2, P1.1, P1.0` | `Col 17, Row 3` (Slot `105`) = **`Fn`** (hardware layer key, protected from remap) |
+| **Columns `18..20`** | `18..20` | `P6.0, P6.1, P6.2` | Rightmost numpad columns |
+| **Rows `0..3`** | `0..3` | `P7.0, P7.1, P7.2, P7.3` | Active-low inputs (`P7PCR = 0xFF`) |
+| **Rows `4..5`** | `4..5` | `P5.3, P5.4` | Active-low inputs (`P5PCR = 0xFF`) |
+| **Indicator LEDs** | Num / Caps / Scroll | `P0.2`, `P0.3`, `P7.5` | **Active-low** (`0 = LED ON`, `1 = LED OFF`) |
+| **WS2812B RGB** | 24 Zones (`Z00..Z23`) | `P5.2` (`PIN_WS2812`) | **GRB** byte order (`Green, Red, Blue`); 24 MHz 1T cycle-counted assembly (`~86 µs` total flush) |
+
+### 2.6 USB SIE Hardware Endpoints & Composite HID Multiplexing
+
+| Endpoint | XRAM Buffer(s) | Max Packet | Interface & Purpose |
+| :--- | :--- | :--- | :--- |
+| **EP0 OUT / IN** | `0x1100` / `0x1108` | `8 B` | Control transfers, `SET_REPORT` / `GET_REPORT` for Feature Reports `0x05` (`6 B` ISP) and `0x08` (`33 B` Vendor Control/Telemetry) |
+| **EP1 IN** | `0x1120` | `16 B` | **Interface 0 (`bInterval = 1 ms`):** Boot-protocol `8 B` 6KRO Keyboard |
+| **EP2 IN** | `0x1180` | `64 B` | **Interface 1 (`bInterval = 1 ms`):** Composite HID multiplexing:<br>• `0x01`: System Control<br>• `0x02`: Consumer Media Keys (`3 B`)<br>• `0x03`: Relative USB Mouse (`5 B`: `[0x03, btns, dx, dy, wheel]`)<br>• `0x05`: Feature Report — Sino Wealth ISP Trigger (`[0x05, 0x75, 0, 0, 0, 0]`)<br>• `0x06`: `22 B` NKRO Keyboard (`[0x06, mods, 20-byte 160-bit usage bitmap]`)<br>• `0x08`: Feature Report — `33 B` Stock + GPLv3 Extended Control (`0xA0..0xD4`) |
+
+---
+
+## 3. Hard-Won Lessons Learned (Do Not Repeat These Mistakes!)
+
+### Lesson 1: SDCC `--model-small` Non-Reentrant ISR Memory Corruption (`F-02`)
+- **What Happened:** Unlike ARM/x86 compilers, SDCC `--model-small` allocates local variables and 2nd+ function parameters (`_func_PARM_2`) at **static fixed addresses in internal RAM (`DSEG`/`OSEG`)** unless a function is marked `__reentrant` (which severely bloats 8051 code). Early on, `usb_isr()` called helper functions (`nvm_mark_dirty()`, `macro_count_used()`, etc.) also called by `main()`. If a USB SETUP packet arrived while `main()` was inside that helper (or sharing an overlay leaf), the ISR silently clobbered `main()`'s parameters/locals!
+- **The Solution:**
+  1. `usb_isr()` and its private `static` helpers (`handle_vendor08_rx_isr()`, `build_vendor08_tx()`, `security_set_password_from_host()`) have **zero shared callees** with `main()` and `timer2_isr()`.
+  2. Large ISR helpers declare their scratch variables as `static __xdata uint8_t ...`, consuming **`0` bytes of `DSEG`** and **`0` bytes of hardware stack**.
+  3. Cross-context communication uses 1-byte `volatile` request flags (`g_usb_flash_op`, `g_usb_ka_cfg_updated`, `g_usb_locks_req`, `g_usb_macro_changed`, `g_usb_rgb_dirty`, `g_usb_rgb_flush_now`) or `EA = 0` critical sections for 16-bit values.
+  4. `verify_disjoint_isr_callgraph()` in `tools/sim_verify.py` parses all generated `build/*.asm` files on every `make check` and asserts `_main` $\cap$ `_usb_isr` $\cap$ `_timer2_isr` == $\emptyset$.
+
+### Lesson 2: SDCC `static inline` Header Bloat (`~864 B` Wasted ROM!)
+- **What Happened:** Defining `static inline void wdt_kick(void)` or small helpers in a `.h` file included by 8 `.c` files caused SDCC to emit a **standalone unreferenced machine-code function body (and any `DSEG` locals) into all 8 `.rel` object files**—SDCC's linker (`sdld`) does **not** dead-strip per-function sections inside `.rel` modules!
+- **The Solution:** Never put `static inline` functions in `.h` files for SDCC `mcs51`. Use `#define` macros (e.g., `#define wdt_kick() do { RSTSTAT = 0x00u; } while (0)`) or normal single-definition functions in `.c` files.
+
+### Lesson 3: 4-Argument Functions Cost ~14 Bytes *Per Call Site* on SDCC `mcs51`
+- **What Happened:** SDCC passes only the 1st argument in registers (`DPL` / `DPTR` / `R0..R3`). Arguments 2, 3, and 4 are written to `_func_PARM_2`, `_func_PARM_3`, `_func_PARM_4` before every `LCALL`. Having 26 calls to `rgb_flash_banner(r, g, b, blinks)` and 9 calls to `rgb_preview_zone(z, r, g, b)` burned ~480 B of ROM just marshaling constant literals!
+- **The Solution:** Pack small enums/counts into a single `uint8_t` register argument (`rgb_banner(RGB_BAN(RGB_BAN_GREEN, 2u))` $\rightarrow$ `MOV DPL, #0x20; LCALL _rgb_banner`, 5 bytes total!) or pass RGB triples via `__data` scratch globals `g_rgb_r`, `g_rgb_g`, `g_rgb_b`.
+
+### Lesson 4: Generic 3-Byte Pointers (`__gptrget`/`__gptrput`) & Pointer Qualifier Placement
+- **What Happened:**
+  1. Writing `const uint8_t *p` (without `__code`, `__xdata`, or `__idata`) creates a **3-byte generic pointer** that calls library subroutines `__gptrget`/`__gptrput` on every byte load/store—slowing loops down 5× and bloating ROM.
+  2. Writing `static __xdata uint8_t *p;` puts the *pointee* in `XRAM`, **but puts the 2-byte pointer variable `p` itself in precious `DSEG` internal RAM!**
+- **The Solution:**
+  1. Always qualify pointee memory spaces explicitly (`const __code uint8_t *`, `__xdata uint8_t *`). `sim_verify.py` asserts **zero** `__gptr*` symbols exist in `build/firmware.map`.
+  2. Qualify both pointee and pointer (`static __xdata uint8_t * __xdata p;`) whenever a static pointer doesn't need 1-cycle `DSEG` access.
+
+### Lesson 5: Compiler & Simulator Drift Between Rolling Distros and GitHub Actions (`ubuntu-latest`)
+- **What Happened:** Developing locally on Arch Linux (`SDCC 4.6.0`, `uCsim 0.9.9`) produced a `24,942 B` binary (`97 B` below `25,088 B`). When pushed to GitHub Actions `ubuntu-latest` (Ubuntu 24.04 Noble, which packages **`SDCC 4.2.0`** and an older `uCsim`), two things broke in CI:
+  1. `SDCC 4.2.0` emitted ~550 more bytes for the exact same C source, failing link with `?ASlink-Error-Insufficient ROM/EPROM/FLASH memory`.
+  2. Ubuntu 24.04's `uCsim` prints modified memory cells on `set memory iram ...` and interleaves echoed stdin commands with dump output without leading newlines, breaking `^0x...`-anchored regexes.
+- **The Solution:**
+  1. Compacted ROM to `24,323 B` on `SDCC 4.6.0` (`24,869 B` on `SDCC 4.2.0`), leaving headroom on both compilers.
+  2. Made `tools/sim_verify.py` regexes unanchored with `\s{8,}...\s+\.` and tolerant of `set memory` echo.
+  3. **Always run the Ubuntu 24.04 container pre-release check** (command in Section 4) before tagging any release!
+
+### Lesson 6: Integer Wraparound, Untypeable Passwords, Banner-Blink Readback & Locked ISP Bypass (`v2.4.1` Audit)
+- **Locked USB ISP Firewall (`F-01`):** `[0x05, 0x75]` runtime USB jump to bootloader **must** be rejected when `g_kbd_locked != 0`; otherwise anyone at the host PC can wipe the lock over USB without touching the physical keyboard. Physical cold-boot `Esc`-held recovery remains enabled because physical possession of the keyboard is required.
+- **16-Bit Bounds on Chunked USB Writes (`F-04`):** In `CMD08_GPL_WRITE_MACRO`, checking `(uint8_t)(off + cnt) <= tot` wrapped around on `off = 250, cnt = 20` (`270 & 0xFF = 14 <= 96`), corrupting adjacent XRAM! Always cast to `(uint16_t)off + (uint16_t)cnt <= (uint16_t)tot`.
+- **Password Keycode Hygiene & Numpad Canonicalization (`F-07`):** Host software can send raw HID keycodes like `0x28` (`Enter`), `0x29` (`Esc`), or `0x2A` (`Backspace`) in `SEC_OP_SET_PASSWORD`—which can never be typed during unlock because `Enter` submits, `Esc` clears, and `Backspace` deletes! Filter them out on both host set and Flash load, and canonicalize Numpad digits `0x59..0x62` (`KP_1..0`) $\rightarrow$ `0x1E..0x27` (`1..0`) so numeric PINs work seamlessly on both top-row and Numpad.
+- **Banner-Blink Pollution of Custom RGB Readback (`F-08`):** `Save` (Green ×2) and `Reload` (Cyan ×2) temporarily overwrite live `g_zone_r/g/b[24]` for `400 ms`. Host UIs reading `0xA2` right after `Reload` saw Cyan `#00DCFF` instead of the user's saved custom palette! `CMD08_GPL_READ_ZONES` (`0xA2`) now takes `arg2 = 1` (`custom_only`) to return `g_custom_r/g/b[24]` directly.
+
+### Lesson 7: Linux `usbhid` Endpointless `0603:1020` Quirk, Win64 `ctypes`, & Localhost Bridge CSRF
+- **Linux ISP Bootloader (`bNumEndpoints = 0`):** Sino Wealth's `0603:1020` bootloader uses only EP0 (`bNumEndpoints = 0`). Windows and macOS expose it to Chrome/Edge **WebHID** natively (enabling zero-install browser flashing!), whereas Linux's `usbhid` kernel module ignores 0-endpoint HID interfaces (no `/dev/hidraw*`). On Linux, use `sinowisp` (`libusb`) via `make flash` or `python3 gui/chimera_km7_ui.py --web`.
+- **Localhost Bridge CSRF Protection (`F-10`):** Any `127.0.0.1` HTTP server that triggers firmware flashing **must** require a custom non-CORS-safelisted header (`X-Chimera-Bridge: 1`), validate `Origin` is localhost, and cap `Content-Length <= 65536` so arbitrary websites visited in the user's browser cannot silently trigger a cross-origin POST reflash.
+- **64-Bit Windows `ctypes` (`F-09`):** Python `ctypes` defaults `.restype` to 32-bit `c_int`, truncating 64-bit Windows `HANDLE`s above `0x7FFFFFFF`! Always declare explicit `wintypes.HANDLE` / `wintypes.BOOL` `.argtypes` and `.restype` on every `kernel32`, `hid`, and `setupapi` function.
+
+---
+
+## 4. Standard Verification & Release Checklist for Future Changes
+
+Run these exact steps whenever modifying firmware or host tools:
+
+### Step 1: Local Build, Static Disjoint-ISR Audit & `uCsim` Gate
+```bash
+make clean && make -j"$(nproc)" all STOCK_BL=- && make check STOCK_BL=-
+make clean && make -j"$(nproc)" all && make check
+```
+Verify in the output:
+- **0 compiler warnings** from both `sdcc` and `gcc -Wall -Wextra -Werror`.
+- `Verified ZERO generic-pointer helpers (__gptrget/__gptrput completely eliminated!)`
+- `Verified 100% DISJOINT call graphs: _main(...), _usb_isr(...), _timer2_isr(0 callees)!`
+- `Compiled code footprint` is **`<= 24,450 bytes`** on SDCC 4.6 (`< 0x6200` / `25,088 bytes` on SDCC 4.2), and `Stack starts at ...` has **`>= 110 bytes`** available.
+- All 6 `uCsim` tests (`Test 1`..`Test 6`) print `PASS`.
+
+### Step 2: Reproducible `ubuntu:24.04` (`SDCC 4.2.0`) CI Container Check
+Before pushing a `v*` release tag, always verify inside Ubuntu 24.04 so GitHub Actions `ubuntu-latest` is guaranteed green:
+```bash
+podman run --rm -e DEBIAN_FRONTEND=noninteractive -v "$(pwd)":/src:ro docker.io/library/ubuntu:24.04 bash -lc '
+  set -e
+  apt-get update -qq && apt-get install -y -qq sdcc sdcc-ucsim gcc make python3 >/dev/null
+  cp -a /src /tmp/gpl && cd /tmp/gpl && rm -rf build
+  make -j"$(nproc)" all STOCK_BL=- && make check STOCK_BL=-
+' </dev/null
+```
+
+### Step 3: Validate Embedded WebHID HTML & Host Python Syntax
+```bash
+python3 -m py_compile gui/chimera_km7_ui.py tools/*.py
+python3 - <<'PY'
+import base64, hashlib, pathlib, re, subprocess, tempfile
+fw = pathlib.Path("build/chimera_km7_gpl_isp.bin").read_bytes()
+assert len(fw) == 28672
+for p in ("readme.html", "releases/chimera_km7_webhid_studio.html"):
+    html = pathlib.Path(p).read_text(encoding="utf-8")
+    scripts = re.findall(r"<script[^>]*>(.*?)</script>", html, re.S)
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as tf:
+        tf.write("\n;\n".join(scripts)); js = tf.name
+    subprocess.run(["node", "--check", js], check=True)
+    pathlib.Path(js).unlink()
+    b64 = "".join(re.findall(r'"([A-Za-z0-9+/=]+)"', html.split("const EMBEDDED_FW_B64 = [")[1].split("].join")[0]))
+    assert base64.b64decode(b64) == fw
+print("[ok] HTML JS syntax and embedded 28 KiB firmware verified!")
+PY
+```
+
+### Step 4: Flash to Live Hardware & Reset Cleanly After Testing
+```bash
+make flash
+./build/chimera-km7-ctl info
+# ... run targeted hardware tests (do NOT leave locked; use EVIOCGRAB for macro playback tests) ...
+./build/chimera-km7-ctl reset --save
+./build/chimera-km7-ctl info   # Confirm UNLOCKED | Password=NONE | 0/10 macros | EEPROM: SAVED
+```
+
+### Step 5: Tag & Verify GitHub Release
+1. Bump `CHIMERA_FW_VER_*` in `firmware/protocol.h`, `bcdDevice` in `firmware/usb.c`, `EMBEDDED_FW_VER` in `tools/embed_firmware_html.py`, and version strings in `readme.html`, `README.md`, and `.github/workflows/release.yml`.
+2. Re-run `make all` so `readme.html` and `releases/chimera_km7_webhid_studio.html` embed the fresh binary and SHA-256.
+3. Commit to `main`, create an annotated tag `git tag -a vX.Y.Z -m "..."`, and push `origin main` + `origin vX.Y.Z`.
+4. Confirm `.github/workflows/release.yml` finishes with `conclusion=success` and verify `SHA256SUMS.txt` on the published GitHub Release.
+
+---
+
+## 5. Ideas & Headroom for Future Releases (`v2.5+`)
+
+- **Current Resource Headroom (`v2.4.1`):**
+  - **Code Flash (`0x0000..0x61FF`):** `~716 B` free on SDCC 4.6.0 (`~172 B` free on Ubuntu 24.04 SDCC 4.2.0 — if adding major new features in `v2.5+`, either install upstream SDCC `4.4+` tarball in `.github/workflows/release.yml` to unlock the extra `~550 B` in CI, or compress `k_quick_guide[]` in `firmware/typer.c` with a 6-bit dictionary/token table for another `~300 B`).
+  - **Internal Stack (`IRAM`):** `118–119 B` dedicated hardware stack (`0x89..0xFF`).
+  - **External RAM (`XRAM`):** `1,238 B` free (`2,858 / 4,096 B` used).
+- **Candidate Future Enhancements:**
+  - Per-key reactive RGB typing effects (ripple / heatmap mapped from `slot -> zone` lookup table in `__code`).
+  - Secondary programmable `Fn` keymap layer in XRAM/Flash (currently `k_default_keymap` stores base layer + hardcoded media/admin `Fn` bindings in `main.c`).
+  - Adjustable macro inter-key typing speed (`1 ms` fast stream vs `5..20 ms` legacy remote-desktop/KVM compatibility mode).

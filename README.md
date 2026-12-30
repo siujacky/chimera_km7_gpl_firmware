@@ -2,7 +2,8 @@
 
 Clean-room **GNU GPLv3+** 8051 keyboard firmware (built with **SDCC**), interactive single-file **WebHID & visual configurator** ([readme.html](readme.html)), Linux HID CLI (`chimera-km7-ctl`), and zero-dependency **Windows / Linux Python GUI & CLI** (`gui/chimera_km7_ui.py`) for the **iBUYPOWER Chimera KM7** RGB keyboard (`USB VID:PID 3402:0301`, **Sino Wealth `SH68F903A` / `BYK903`** 1T 8051 MCU).
 
-Repository: <https://github.com/siujacky/chimera_km7_gpl_firmware>
+Repository: <https://github.com/siujacky/chimera_km7_gpl_firmware>  
+Engineering Handover, `SH68F903A` Silicon Reference & Lessons Learned: **[`HANDOVER.md`](HANDOVER.md)** *(and [`AGENTS.md`](AGENTS.md) for coding AI agents)*
 
 ## Zero-Install Quick Start (Deploy & Configure via WebHID — Nothing to Install!)
 
@@ -117,3 +118,9 @@ python3 gui/chimera_km7_ui.py --cli info
 python3 gui/chimera_km7_ui.py --cli set --mouse on --mouse-step 200 --save
 python3 gui/chimera_km7_ui.py --cli reload
 ```
+
+## Hardware Architecture, Lessons Learned & AI / Developer Handover
+
+Developing new features or porting another coding AI agent onto this codebase? Start with:
+- **[`HANDOVER.md`](HANDOVER.md)** — Complete **Sino Wealth `SH68F903A` (`BYK903`)** silicon reference (32 KiB Flash/EEPROM sector map, inverted `0x00` erased Flash polarity, `0x7000 -> 0x6FFB` boot chain & `0x7B00` ISP entry gate, non-standard Timer 2 Vector `0` @ `0x0003` & USB Vector `7` @ `0x003B`, exact 21×6 matrix GPIO pinout, active-low LEDs, 24-zone WS2812B timing, USB endpoint XRAM buffers `0x1100..0x11BF`), **7 hard-won SDCC 8051 / concurrency / CI lessons learned**, and the step-by-step pre-release verification checklist.
+- **[`AGENTS.md`](AGENTS.md)** — Root safety contract automatically read by coding AI harnesses (`Claude Code`, `Codex`, `Antigravity`, `Gemini CLI`, `OpenCode`, `Cursor`).
