@@ -4,7 +4,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Chimera KM7 GPLv3 Firmware v2.5.1 — True-1000 Hz WebHID Studio, Physical LED-to-Key Mapper, Reactive RGB, Dual-Layer Fn &amp; Flasher</title>
+<title>Chimera KM7 GPLv3 Firmware v2.5.2 — True-1000 Hz WebHID Studio, Webcam &amp; Physical LED-to-Key Mapper, Reactive RGB, Dual-Layer Fn &amp; Flasher</title>
 <style>
   :root {
     --bg: #0d1117;
@@ -340,7 +340,7 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>Chimera KM7 Open-Source GPLv3 Firmware <code>v2.5.1</code> — True-1000 Hz WebHID Studio</h1>
+      <h1>Chimera KM7 Open-Source GPLv3 Firmware <code>v2.5.2</code> — True-1000 Hz WebHID Studio</h1>
       <div class="sub">
         USB <code>3402:0301</code> &bull; Sino Wealth <code>SH68F903A</code> &bull;
         True-1000 Hz Eager Debounce, Reactive Key Ripple &amp; Heatmap RGB, Dual-Layer Programmable <code>Fn</code> Keymap, <code>1..20 ms</code> Macro Speed, Password Lock &amp; Browser Flasher &bull;
@@ -369,14 +369,14 @@
       <span id="lockPill" class="pill offline">Lock: --</span>
       <span id="timerPill" class="pill offline">Timers: --</span>
       <span id="eepromPill" class="pill offline">EEPROM: Press Fn+S to Save</span>
-      <span id="fwPill" class="pill offline">FW v2.5.1</span>
+      <span id="fwPill" class="pill offline">FW v2.5.2</span>
     </div>
   </div>
 
   <div id="webhidHint" class="notice" style="margin-bottom:18px;">
-    <strong>Zero-Install Deployment &amp; Configuration (<code>v2.5.1</code> Physical LED&harr;Key Mapper + Reactive RGB + Dual-Layer <code>Fn</code> + Macro Speed):</strong>
+    <strong>Zero-Install Deployment &amp; Configuration (<code>v2.5.2</code> Webcam &amp; Physical LED&harr;Key Mapper + Reactive RGB + Dual-Layer <code>Fn</code> + Macro Speed):</strong>
     Just open this single HTML file in <strong>Google Chrome, Microsoft Edge, Brave, or Opera</strong> (works directly from GitHub Pages HTTPS, a downloaded Release <code>.html</code> file via <code>file://</code>, or <code>make web</code>)!
-    The verified 28 KiB <strong>GPLv3 v2.5.1 firmware binary is embedded directly inside this page</strong> — click <strong>Connect Keyboard (WebHID)</strong> to inspect/calibrate which physical LED (<code>Z00..Z23</code>) sits under each key, configure Reactive Ripple/Heatmap RGB, Dual-Layer Base &amp; <code>Fn</code> Keymap, <code>1..20 ms</code> Macro Speed, and Password Lock, or click <strong>1-Click Flash Built-In GPLv3 v2.5.1</strong> below to deploy with zero software installed.
+    The verified 28 KiB <strong>GPLv3 v2.5.2 firmware binary is embedded directly inside this page</strong> — click <strong>Connect Keyboard (WebHID)</strong> to inspect or webcam-auto-calibrate which physical LED (<code>Z00..Z23</code>) sits under each key, configure Reactive Ripple/Heatmap RGB, Dual-Layer Base &amp; <code>Fn</code> Keymap, <code>1..20 ms</code> Macro Speed, and Password Lock, or click <strong>1-Click Flash Built-In GPLv3 v2.5.2</strong> below to deploy with zero software installed.
   </div>
 
   <!-- Interactive 24-Zone LED Bar & 104-Key Keyboard Explorer -->
@@ -422,6 +422,7 @@
       <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
         <button class="zmap-mode active" id="zmBtnInspect" onclick="setZmapMode('inspect')">1. Inspect: Click Key &rarr; Show &amp; Light Its LED</button>
         <button class="zmap-mode" id="zmBtnPaint" onclick="setZmapMode('paint')">2. Calibrate: Light 1 LED &rarr; Click/Press Nearby Keys to Assign</button>
+        <button class="zmap-mode" id="zmBtnWebcam" onclick="toggleWebcamPanel()">3. Webcam Auto-Calibrate (~9s)</button>
         <label style="margin-left:6px; display:inline-flex; align-items:center; gap:4px; color:#c9d1d9;">
           <input type="checkbox" id="zmAutoSpot" checked> Auto-Spotlight 1 LED on Keyboard
         </label>
@@ -433,13 +434,35 @@
         <button onclick="stepSelectedZone(-1)">&larr; Prev LED</button>
         <button class="primary" onclick="spotlightHardwareZone(selectedZone)">Light ONLY <span id="zmSpotBtnLbl">Z00</span> on Keyboard</button>
         <button onclick="stepSelectedZone(1)">Next LED &rarr;</button>
-        <button onclick="exitSpotlightToWave()" title="Restore normal Rainbow Wave lighting">Exit Spotlight (Wave)</button>
+        <button onclick="exitSpotlight()" title="Exit non-destructive spotlight overlay and restore active RGB mode &amp; custom palette">Exit Spotlight</button>
         <span style="border-left:1px solid var(--border); height:20px; margin:0 4px;"></span>
         <button onclick="loadZoneMapFromDevice()">Read Map from Keyboard</button>
         <button class="primary" onclick="pushZoneMapToDevice(false)">Apply Map (RAM)</button>
         <button class="save-btn" onclick="pushZoneMapToDevice(true)">Save Map to EEPROM (Fn+S)</button>
         <button class="warn-btn" onclick="resetZoneMapDefault()">Reset X-Estimate</button>
         <button onclick="copyZoneMapExport()">Copy LED&harr;Key Map &amp; C Table</button>
+      </div>
+      <div id="webcamCalibBox" style="display:none; flex-direction:column; gap:8px; padding:10px 12px; background:#0b1017; border:1px solid var(--border); border-radius:8px;">
+        <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between;">
+          <div>
+            <strong style="color:#7ee787;">Zero-Install Browser Webcam 24-LED Auto-Calibrator:</strong>
+            <span style="color:var(--muted);">Point webcam at keyboard, align the 4 corners (click corners <code>1..4</code> on video or use <strong>Auto-Detect Corners</strong>), then click <strong>Run 24-LED Webcam Sweep</strong>. Handles multi-LED zones automatically!</span>
+          </div>
+          <span id="wcStatusLbl" style="font-family:var(--mono); font-size:0.79rem; color:var(--accent);">Camera stopped</span>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+          <select id="wcCamSel" style="max-width:240px;"><option value="">Default Webcam</option></select>
+          <button class="primary" id="wcBtnStart" onclick="startWebcamCalib()">Start Webcam</button>
+          <button onclick="stopWebcamCalib()">Stop Webcam</button>
+          <button onclick="autoDetectWebcamCorners()" title="Flashes all 24 LEDs white vs dark to detect keyboard outline">Auto-Detect Corners</button>
+          <button onclick="resetWebcamCornersClick()">Click 4 Corners (Esc &rarr; KP- &rarr; KPEnt &rarr; LCtrl)</button>
+          <label style="font-size:0.79rem; color:var(--muted);">Settle:
+            <input type="number" id="wcSettleMs" min="180" max="1000" value="340" style="width:62px;"> ms
+          </label>
+          <button class="save-btn" id="wcBtnSweep" onclick="runWebcam24LedSweep()">Run 24-LED Webcam Sweep (~9s)</button>
+        </div>
+        <video id="wcVideo" autoplay playsinline muted style="display:none;"></video>
+        <canvas id="wcCanvas" width="640" height="360" style="width:100%; max-width:720px; border:1px solid var(--border); border-radius:7px; background:#05070a; cursor:crosshair;"></canvas>
       </div>
       <div id="zoneKeyList" style="font-family:var(--mono); font-size:0.79rem; background:#090c10; border:1px solid var(--border); border-radius:6px; padding:7px 10px; color:#e6edf3;"></div>
     </div>
@@ -638,7 +661,7 @@
       </div>
       <div style="font-size:0.79rem; color:var(--muted); border-top:1px solid var(--border); padding-top:6px;">
         <strong>While Locked:</strong> All 3 physical LEDs (<code>Num</code>, <code>Caps</code>, <code>Scroll</code>) flash continuously, runtime USB ISP jump is blocked, and all host typing is blocked. Type your password + <kbd>Enter</kbd> (works on top row or numpad): <strong>All RGB Green</strong> = Unlocked; <strong>All RGB Red</strong> = Wrong password.<br>
-        <strong>Forgot Password Recovery:</strong> Unplug USB, hold <kbd>Esc</kbd> while plugging USB back in to enter <code>0603:1020</code> ISP mode, and click <strong>1-Click Flash Built-In GPLv3 v2.5.1</strong> below to wipe &amp; unlock.
+        <strong>Forgot Password Recovery:</strong> Unplug USB, hold <kbd>Esc</kbd> while plugging USB back in to enter <code>0603:1020</code> ISP mode, and click <strong>1-Click Flash Built-In GPLv3 v2.5.2</strong> below to wipe &amp; unlock.
       </div>
     </div>
 
@@ -725,7 +748,7 @@
           <input type="file" id="fwFile" accept=".bin,.hex,.ihx" style="font-size:0.82rem;">
         </div>
         <div class="card-actions">
-          <button class="save-btn" onclick="flashBuiltInFirmware()">1-Click Flash Built-In GPLv3 v2.5.1</button>
+          <button class="save-btn" onclick="flashBuiltInFirmware()">1-Click Flash Built-In GPLv3 v2.5.2</button>
           <button class="primary" onclick="flashSelectedFile()">Flash Selected .bin / .hex</button>
           <button onclick="downloadBuiltInFirmware()">Download Built-In .bin</button>
           <button onclick="backupFirmware()">Backup Current Firmware (.bin)</button>
@@ -864,7 +887,7 @@ const KB_ROWS = [
     {l:"F12",s:68,w:1,c:"rgb",fn:"Calc",d:"Fn + F12: Calculator"},
     {gap:14},
     {l:"PrtSc",s:63,w:1,c:"typer",fn:"TypeCfg",d:"Fn + PrintScreen (or Fn + P): Types out full live configuration into the active text window!",act:4},
-    {l:"ScrLk",s:69,w:1,c:"rgb",fn:"RGBMode",d:"Fn + Scroll Lock: Cycle RGB Lighting Mode (Wave -> Static -> Breathe -> Spectrum -> Custom)."},
+    {l:"ScrLk",s:69,w:1,c:"rgb",fn:"RGBMode",d:"Fn + Scroll Lock: Cycle RGB Lighting Mode (Wave -> Static -> Breathe -> Spectrum -> Custom -> Ripple -> Heatmap)."},
     {l:"Pause",s:70,w:1,c:"rgb",fn:"RGBMute",d:"Fn + Pause: Mute / Unmute all 24 RGB LEDs."}
   ],
   [
@@ -985,6 +1008,7 @@ let selectedKeySlot = 48;
 let activeFilter = "all";
 let activeCmdTab = "fn";
 let zmapMode = "inspect";
+let zmapLocalDirty = false;
 let spotlightHoldUntil = 0;
 const ZONE_PALETTE = Array.from({length: 24}, (_, i) => hslToHex((i * 15) % 360, 88, 36));
 const DEFAULT_SLOT_TO_ZONE = [
@@ -1072,6 +1096,54 @@ function selectMacroSlotUI() {
   }
   document.getElementById("macText").value = m.text || "";
   updateMacroLenLbl();
+  const wcCvs = document.getElementById("wcCanvas");
+  if (wcCvs) {
+    wcCvs.addEventListener("click", (e) => {
+      const rect = wcCvs.getBoundingClientRect();
+      const x = (e.clientX - rect.left) * (wcCvs.width / Math.max(1, rect.width));
+      const y = (e.clientY - rect.top) * (wcCvs.height / Math.max(1, rect.height));
+      wcFrozenOverlay = null;
+      if (wcNextCornerIdx >= 0 && wcNextCornerIdx < 4) {
+        wcCorners[wcNextCornerIdx] = [x, y];
+        wcNextCornerIdx++;
+        const names = ["Top-Left (Esc)", "Top-Right (KP -)", "Bottom-Right (KP Enter)", "Bottom-Left (LCtrl)"];
+        document.getElementById("wcStatusLbl").textContent = (wcNextCornerIdx < 4)
+          ? `Click Corner ${wcNextCornerIdx + 1}/4: ${names[wcNextCornerIdx]}`
+          : "All 4 corners aligned! Click 'Run 24-LED Webcam Sweep (~9s)'.";
+        if (wcNextCornerIdx >= 4) wcNextCornerIdx = -1;
+      } else {
+        let best = 0, bestD = Infinity;
+        wcCorners.forEach((p, idx) => { const d = (p[0]-x)**2 + (p[1]-y)**2; if (d < bestD) { bestD = d; best = idx; } });
+        wcCorners[best] = [x, y];
+      }
+      renderWebcamCanvas();
+    });
+  }
+  if ("hid" in navigator) {
+    navigator.hid.addEventListener("disconnect", (e) => {
+      if (hidDev && e.device === hidDev) {
+        hidDev = null;
+        spotlightHoldUntil = 0;
+        document.getElementById("btnConnect").textContent = "Connect Keyboard (WebHID)";
+        document.getElementById("connText").textContent = "Disconnected — Replug or click Connect Keyboard (WebHID)";
+        document.getElementById("lockPill").className = "pill offline";
+        document.getElementById("timerPill").className = "pill offline";
+      }
+    });
+    navigator.hid.addEventListener("connect", async (e) => {
+      if (!hidDev && e.device.vendorId === 0x3402 && e.device.productId === 0x0301) {
+        const has08 = e.device.collections && e.device.collections.some(c => c.featureReports && c.featureReports.some(r => r.reportId === 0x08));
+        if (has08) {
+          try {
+            if (!e.device.opened) await e.device.open();
+            hidDev = e.device;
+            document.getElementById("btnConnect").textContent = "Refresh Live State";
+            await refreshFromDevice();
+          } catch (_) {}
+        }
+      }
+    });
+  }
   renderMacroTable();
   syncCommands();
 }
@@ -1159,8 +1231,9 @@ function renderZones() {
 
 function selectKeyItem(item, fromPhysicalKey = false) {
   selectedKeySlot = item.s;
-  if (activeFilter === "zonemap" && zmapMode === "paint" && item.s !== 105) {
+  if (activeFilter === "zonemap" && zmapMode === "paint") {
     slotToZone[item.s] = selectedZone;
+    zmapLocalDirty = true;
     markZmapEdited();
   } else {
     selectedZone = slotToZone[item.s] ?? 0;
@@ -1271,6 +1344,7 @@ function assignSelectedKeyZone(z) {
   if (selectedKeySlot >= 0 && selectedKeySlot < 126 && z >= 0 && z < 24) {
     slotToZone[selectedKeySlot] = z;
     selectedZone = z;
+    zmapLocalDirty = true;
     markZmapEdited();
     renderZones();
     renderKeyboard();
@@ -1283,7 +1357,7 @@ function assignSelectedKeyZone(z) {
 async function spotlightHardwareZone(z, quiet = false) {
   selectedZone = ((z % 24) + 24) % 24;
   for (let i = 0; i < 24; i++) zoneColors[i] = (i === selectedZone) ? "#ffffff" : "#0b0f14";
-  spotlightHoldUntil = Date.now() + 8000;
+  spotlightHoldUntil = Date.now() + 600000;
   renderZones();
   renderKeyboard();
   if (!hidDev) {
@@ -1291,21 +1365,349 @@ async function spotlightHardwareZone(z, quiet = false) {
     return;
   }
   await withHidLock(async () => {
-    const clr = new Uint8Array(32);
-    clr[0] = 0xA1; clr[1] = 0xFF; clr[2] = 0; clr[3] = 0; clr[4] = 0; clr[5] = 0;
-    await hidDev.sendFeatureReport(0x08, clr);
     const lit = new Uint8Array(32);
-    lit[0] = 0xA1; lit[1] = selectedZone; lit[2] = 255; lit[3] = 255; lit[4] = 255; lit[5] = 1;
+    lit[0] = 0xA1; lit[1] = selectedZone; lit[2] = 255; lit[3] = 255; lit[4] = 255; lit[5] = 2;
     await hidDev.sendFeatureReport(0x08, lit);
   });
 }
 
-async function exitSpotlightToWave() {
+async function exitSpotlight() {
   spotlightHoldUntil = 0;
-  document.getElementById("rgbMode").value = "1";
-  zoneColors = Array.from({length: 24}, (_, i) => hslToHex((i * 15) % 360, 100, 50));
-  renderZones();
-  if (hidDev) await applyRGB(false);
+  if (hidDev) {
+    await withHidLock(async () => {
+      const ex = new Uint8Array(32);
+      ex[0] = 0xA1; ex[5] = 3;
+      await hidDev.sendFeatureReport(0x08, ex);
+    });
+    await refreshFromDevice(true);
+  } else {
+    zoneColors = Array.from({length: 24}, (_, i) => hslToHex((i * 15) % 360, 100, 50));
+    renderZones();
+  }
+}
+
+/* ==================== Browser Webcam 24-LED Auto-Calibrator ==================== */
+const WC_BOARD_W = 22.5, WC_BOARD_H = 6.5;
+const WC_KEY_LAYOUT = [
+  [0,0,1,1,8],[2,0,1,1,13],[3,0,1,1,21],[4,0,1,1,97],[5,0,1,1,37],[6.5,0,1,1,14],[7.5,0,1,1,20],[8.5,0,1,1,44],[9.5,0,1,1,50],[11,0,1,1,56],[12,0,1,1,74],[13,0,1,1,62],[14,0,1,1,68],[15.25,0,1,1,63],[16.25,0,1,1,69],[17.25,0,1,1,70],
+  [0,1.5,1,1,43],[1,1.5,1,1,1],[2,1.5,1,1,103],[3,1.5,1,1,7],[4,1.5,1,1,51],[5,1.5,1,1,85],[6,1.5,1,1,91],[7,1.5,1,1,47],[8,1.5,1,1,53],[9,1.5,1,1,59],[10,1.5,1,1,77],[11,1.5,1,1,49],[12,1.5,1,1,55],[13,1.5,2,1,61],[15.25,1.5,1,1,122],[16.25,1.5,1,1,64],[17.25,1.5,1,1,71],[18.5,1.5,1,1,80],[19.5,1.5,1,1,86],[20.5,1.5,1,1,92],[21.5,1.5,1,1,98],
+  [0,2.5,1.5,1,42],[1.5,2.5,1,1,72],[2.5,2.5,1,1,60],[3.5,2.5,1,1,66],[4.5,2.5,1,1,90],[5.5,2.5,1,1,96],[6.5,2.5,1,1,45],[7.5,2.5,1,1,19],[8.5,2.5,1,1,31],[9.5,2.5,1,1,38],[10.5,2.5,1,1,26],[11.5,2.5,1,1,52],[12.5,2.5,1,1,58],[13.5,2.5,1.5,1,76],[15.25,2.5,1,1,65],[16.25,2.5,1,1,46],[17.25,2.5,1,1,79],[18.5,2.5,1,1,81],[19.5,2.5,1,1,87],[20.5,2.5,1,1,93],[21.5,2.5,1,2,99],
+  [0,3.5,1.75,1,114],[1.75,3.5,1,1,36],[2.75,3.5,1,1,48],[3.75,3.5,1,1,54],[4.75,3.5,1,1,12],[5.75,3.5,1,1,109],[6.75,3.5,1,1,11],[7.75,3.5,1,1,73],[8.75,3.5,1,1,25],[9.75,3.5,1,1,67],[10.75,3.5,1,1,121],[11.75,3.5,1,1,125],[12.75,3.5,2.25,1,23],[18.5,3.5,1,1,82],[19.5,3.5,1,1,88],[20.5,3.5,1,1,94],
+  [0,4.5,2.25,1,18],[2.25,4.5,1,1,0],[3.25,4.5,1,1,102],[4.25,4.5,1,1,6],[5.25,4.5,1,1,84],[6.25,4.5,1,1,78],[7.25,4.5,1,1,120],[8.25,4.5,1,1,119],[9.25,4.5,1,1,115],[10.25,4.5,1,1,116],[11.25,4.5,1,1,117],[12.25,4.5,2.75,1,3],[16.25,4.5,1,1,110],[18.5,4.5,1,1,83],[19.5,4.5,1,1,89],[20.5,4.5,1,1,95],[21.5,4.5,1,2,101],
+  [0,5.5,1.25,1,24],[1.25,5.5,1.25,1,33],[2.5,5.5,1.25,1,16],[3.75,5.5,6.25,1,30],[10,5.5,1.25,1,4],[11.25,5.5,1.25,1,105],[12.5,5.5,1.25,1,108],[13.75,5.5,1.25,1,15],[15.25,5.5,1,1,111],[16.25,5.5,1,1,112],[17.25,5.5,1,1,118],[18.5,5.5,2,1,106],[20.5,5.5,1,1,107]
+];
+const WC_EXTRA_SLOTS = [[40,18],[104,23],[75,76],[32,3],[28,4],[41,16],[100,107]];
+let wcStream = null, wcAnimId = 0, wcSweeping = false, wcNextCornerIdx = -1, wcFrozenOverlay = null;
+let wcCorners = [[52, 72], [588, 72], [608, 288], [32, 288]];
+
+function solveHomography4Pt(dst) {
+  const src = [[0,0],[WC_BOARD_W,0],[WC_BOARD_W,WC_BOARD_H],[0,WC_BOARD_H]];
+  const M = [];
+  for (let i = 0; i < 4; i++) {
+    const [u, v] = src[i], [x, y] = dst[i];
+    M.push([u, v, 1, 0, 0, 0, -u*x, -v*x, x]);
+    M.push([0, 0, 0, u, v, 1, -u*y, -v*y, y]);
+  }
+  for (let col = 0; col < 8; col++) {
+    let piv = col;
+    for (let r = col + 1; r < 8; r++) if (Math.abs(M[r][col]) > Math.abs(M[piv][col])) piv = r;
+    if (Math.abs(M[piv][col]) < 1e-10) return null;
+    [M[col], M[piv]] = [M[piv], M[col]];
+    const d = M[col][col];
+    for (let j = col; j <= 8; j++) M[col][j] /= d;
+    for (let r = 0; r < 8; r++) {
+      if (r !== col && Math.abs(M[r][col]) > 1e-12) {
+        const f = M[r][col];
+        for (let j = col; j <= 8; j++) M[r][j] -= f * M[col][j];
+      }
+    }
+  }
+  return [M[0][8],M[1][8],M[2][8],M[3][8],M[4][8],M[5][8],M[6][8],M[7][8],1];
+}
+
+function wcProj(H, u, v) {
+  const w = H[6]*u + H[7]*v + H[8] || 1e-9;
+  return [(H[0]*u + H[1]*v + H[2]) / w, (H[3]*u + H[4]*v + H[5]) / w];
+}
+
+function toggleWebcamPanel() {
+  const box = document.getElementById("webcamCalibBox");
+  const show = box.style.display === "none";
+  box.style.display = show ? "flex" : "none";
+  document.getElementById("zmBtnWebcam").classList.toggle("active", show);
+  if (!show) stopWebcamCalib();
+}
+
+async function startWebcamCalib() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    alert("Browser camera access requires HTTPS (GitHub Pages) or localhost ('make web').");
+    return;
+  }
+  try {
+    stopWebcamCalib();
+    wcFrozenOverlay = null;
+    const selId = document.getElementById("wcCamSel").value;
+    const constraints = { video: selId ? { deviceId: { exact: selId }, width: { ideal: 640 }, height: { ideal: 360 } } : { width: { ideal: 640 }, height: { ideal: 360 } } };
+    wcStream = await navigator.mediaDevices.getUserMedia(constraints);
+    const vid = document.getElementById("wcVideo");
+    vid.srcObject = wcStream;
+    await vid.play();
+    const cvs = document.getElementById("wcCanvas");
+    const vw = vid.videoWidth || 640, vh = vid.videoHeight || 360;
+    cvs.width = vw; cvs.height = vh;
+    wcCorners = [[vw*0.08, vh*0.20], [vw*0.92, vh*0.20], [vw*0.95, vh*0.80], [vw*0.05, vh*0.80]];
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+    if (devs.length) {
+      const sel = document.getElementById("wcCamSel");
+      const cur = sel.value;
+      sel.innerHTML = "";
+      devs.forEach((d, idx) => {
+        const o = document.createElement("option");
+        o.value = d.deviceId; o.textContent = d.label || `Camera #${idx + 1}`;
+        sel.appendChild(o);
+      });
+      if (cur) sel.value = cur;
+    }
+    document.getElementById("wcStatusLbl").textContent = `Live ${vw}x${vh} — Drag/click 4 corners to frame keyboard`;
+    const drawLoop = () => {
+      if (!wcStream) return;
+      renderWebcamCanvas();
+      wcAnimId = requestAnimationFrame(drawLoop);
+    };
+    drawLoop();
+  } catch (e) {
+    document.getElementById("wcStatusLbl").textContent = "Camera Error: " + e.message;
+  }
+}
+
+function stopWebcamCalib() {
+  if (wcAnimId) { cancelAnimationFrame(wcAnimId); wcAnimId = 0; }
+  if (wcStream) {
+    wcStream.getTracks().forEach(t => t.stop());
+    wcStream = null;
+  }
+  const lbl = document.getElementById("wcStatusLbl");
+  if (lbl && !wcSweeping) lbl.textContent = "Camera stopped";
+}
+
+function resetWebcamCornersClick() {
+  wcNextCornerIdx = 0;
+  wcFrozenOverlay = null;
+  document.getElementById("wcStatusLbl").textContent = "Click Corner 1/4 on video: Top-Left (Esc)";
+}
+
+function renderWebcamCanvas() {
+  const cvs = document.getElementById("wcCanvas");
+  const ctx = cvs.getContext("2d");
+  const vid = document.getElementById("wcVideo");
+  if (wcFrozenOverlay) {
+    ctx.putImageData(wcFrozenOverlay, 0, 0);
+  } else if (wcStream && vid.readyState >= 2) {
+    ctx.drawImage(vid, 0, 0, cvs.width, cvs.height);
+  }
+  const H = solveHomography4Pt(wcCorners);
+  if (H) {
+    ctx.lineWidth = 1.2;
+    for (const [ku, kv, kw, kh, slot] of WC_KEY_LAYOUT) {
+      const p0 = wcProj(H, ku + 0.05, kv + 0.05), p1 = wcProj(H, ku + kw - 0.05, kv + 0.05);
+      const p2 = wcProj(H, ku + kw - 0.05, kv + kh - 0.05), p3 = wcProj(H, ku + 0.05, kv + kh - 0.05);
+      ctx.strokeStyle = ZONE_PALETTE[slotToZone[slot] ?? 0];
+      ctx.beginPath();
+      ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.lineTo(p3[0], p3[1]);
+      ctx.closePath(); ctx.stroke();
+    }
+  }
+  ctx.strokeStyle = "#00e5ff"; ctx.lineWidth = 2;
+  ctx.beginPath();
+  wcCorners.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+  ctx.closePath(); ctx.stroke();
+  const cNames = ["1:Esc", "2:KP-", "3:KPEnt", "4:LCtrl"];
+  ctx.font = "bold 11px monospace";
+  wcCorners.forEach((p, i) => {
+    ctx.fillStyle = (i === wcNextCornerIdx) ? "#ff2eb2" : "#00e5ff";
+    ctx.beginPath(); ctx.arc(p[0], p[1], 5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(cNames[i], p[0] + 7, p[1] - 5);
+  });
+}
+
+function grabVideoRgba() {
+  const cvs = document.getElementById("wcCanvas");
+  const vid = document.getElementById("wcVideo");
+  const off = document.createElement("canvas");
+  off.width = cvs.width; off.height = cvs.height;
+  const octx = off.getContext("2d");
+  octx.drawImage(vid, 0, 0, off.width, off.height);
+  return octx.getImageData(0, 0, off.width, off.height);
+}
+
+async function sendSpotlightOverlayRaw(zone, r, g, b) {
+  await withHidLock(async () => {
+    const p = new Uint8Array(32);
+    p[0] = 0xA1; p[1] = zone & 0xFF; p[2] = r; p[3] = g; p[4] = b; p[5] = 2;
+    await hidDev.sendFeatureReport(0x08, p);
+  });
+}
+
+async function autoDetectWebcamCorners() {
+  if (!wcStream || !hidDev) { alert("Connect Keyboard (WebHID) and click 'Start Webcam' first!"); return; }
+  const settle = Math.max(180, parseInt(document.getElementById("wcSettleMs").value) || 340);
+  spotlightHoldUntil = Date.now() + 30000;
+  document.getElementById("wcStatusLbl").textContent = "Flashing all 24 LEDs to detect keyboard outline...";
+  try {
+    await sendSpotlightOverlayRaw(0xFF, 0, 0, 0);
+    await sleep(settle);
+    const dark = grabVideoRgba();
+    await sendSpotlightOverlayRaw(0xFF, 255, 255, 255);
+    await sleep(settle);
+    const lit = grabVideoRgba();
+    const w = dark.width, h = dark.height, dd = dark.data, ld = lit.data;
+    let maxV = 0;
+    const diff = new Int16Array(w * h);
+    for (let i = 0, o = 0; i < w * h; i++, o += 4) {
+      const v = Math.max(0, ld[o]-dd[o]) + Math.max(0, ld[o+1]-dd[o+1]) + Math.max(0, ld[o+2]-dd[o+2]);
+      diff[i] = v; if (v > maxV) maxV = v;
+    }
+    const thr = Math.max(24, maxV * 0.25);
+    const xs = [], ys = [];
+    for (let y = 0; y < h; y += 2) {
+      for (let x = 0; x < w; x += 2) {
+        if (diff[y * w + x] >= thr) { xs.push(x); ys.push(y); }
+      }
+    }
+    if (xs.length >= 8) {
+      xs.sort((a,b) => a-b); ys.sort((a,b) => a-b);
+      const x0 = Math.max(4, xs[Math.floor(xs.length*0.02)] - w*0.025);
+      const x1 = Math.min(w-5, xs[Math.floor(xs.length*0.98)] + w*0.025);
+      const y0 = Math.max(4, ys[Math.floor(ys.length*0.02)] - h*0.045);
+      const y1 = Math.min(h-5, ys[Math.floor(ys.length*0.98)] + h*0.045);
+      wcCorners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+      document.getElementById("wcStatusLbl").textContent = "Corners auto-detected! Fine-tune by clicking corners if needed, then Run Sweep.";
+    } else {
+      document.getElementById("wcStatusLbl").textContent = "Glow too faint — dim room glare or click 4 corners manually.";
+    }
+  } finally {
+    await exitSpotlight();
+  }
+}
+
+async function runWebcam24LedSweep() {
+  if (!wcStream || !hidDev) { alert("Connect Keyboard (WebHID) and click 'Start Webcam' first!"); return; }
+  const H = solveHomography4Pt(wcCorners);
+  if (!H) { alert("Invalid 4-corner frame — click 'Click 4 Corners' to set keyboard corners."); return; }
+  const settle = Math.max(180, parseInt(document.getElementById("wcSettleMs").value) || 340);
+  wcSweeping = true;
+  wcFrozenOverlay = null;
+  spotlightHoldUntil = Date.now() + 60000;
+  try {
+    document.getElementById("wcStatusLbl").textContent = "Capturing dark baseline (all LEDs OFF)...";
+    await sendSpotlightOverlayRaw(0xFF, 0, 0, 0);
+    await sleep(settle + 120);
+    const darkImg = grabVideoRgba();
+    const w = darkImg.width, h = darkImg.height, dd = darkImg.data;
+    const zoneDiffs = [];
+    const zonePeaks = [];
+
+    for (let z = 0; z < 24; z++) {
+      document.getElementById("wcStatusLbl").textContent = `Sweeping physical LED Z${String(z).padStart(2,"0")} / Z23...`;
+      await sendSpotlightOverlayRaw(z, 255, 255, 255);
+      await sleep(settle);
+      const zImg = grabVideoRgba(), zd = zImg.data;
+      const dm = new Uint16Array(w * h);
+      let maxV = 0;
+      for (let i = 0, o = 0; i < w * h; i++, o += 4) {
+        const v = Math.max(0, zd[o]-dd[o]) + Math.max(0, zd[o+1]-dd[o+1]) + Math.max(0, zd[o+2]-dd[o+2]);
+        dm[i] = v;
+        if (v > maxV) maxV = v;
+      }
+      /* Detect up to 4 non-max-suppressed hot-spots per zone (handles parallel multi-LED PCB zones) */
+      const cands = [];
+      const pThr = Math.max(24, maxV * 0.35);
+      for (let py = 2; py < h - 2; py += 3) {
+        for (let px = 2; px < w - 2; px += 3) {
+          const pv = dm[py * w + px];
+          if (pv >= pThr) cands.push([pv, px, py]);
+        }
+      }
+      cands.sort((a, b) => b[0] - a[0]);
+      const pks = [];
+      const minSep2 = Math.max(16, Math.round(w * 0.04)) ** 2;
+      for (const [pv, px, py] of cands) {
+        if (pks.every(q => (px - q.x) ** 2 + (py - q.y) ** 2 >= minSep2)) {
+          pks.push({ v: pv, x: px, y: py });
+          if (pks.length >= 4) break;
+        }
+      }
+      zoneDiffs.push(dm);
+      zonePeaks.push(pks);
+    }
+
+    const nextMap = slotToZone.slice();
+    for (const [ku, kv, kw, kh, slot] of WC_KEY_LAYOUT) {
+      const cu = ku + kw * 0.5, cv = kv + kh * 0.5;
+      const hw = Math.min(kw * 0.5 + 0.30, 1.25), hh = Math.min(kh * 0.5 + 0.30, 1.25);
+      const pts = [];
+      let wSum = 0;
+      for (let gy = 0; gy < 5; gy++) {
+        const ny = -1 + 0.5 * gy;
+        const vv = cv + hh * ny;
+        for (let gx = 0; gx < 5; gx++) {
+          const nx = -1 + 0.5 * gx;
+          const uu = cu + hw * nx;
+          const wt = 1 / (1 + 0.85 * (nx * nx + ny * ny));
+          const [px, py] = wcProj(H, uu, vv);
+          pts.push([Math.max(0, Math.min(w-1, Math.round(px))), Math.max(0, Math.min(h-1, Math.round(py))), wt]);
+          wSum += wt;
+        }
+      }
+      let bestZ = nextMap[slot], bestScore = -1;
+      for (let z = 0; z < 24; z++) {
+        const dm = zoneDiffs[z];
+        let s = 0;
+        for (const [ix, iy, wt] of pts) s += dm[iy * w + ix] * wt;
+        if (s > bestScore) { bestScore = s; bestZ = z; }
+      }
+      if (bestScore < wSum * 15) {
+        const [kcx, kcy] = wcProj(H, cu, cv);
+        let fb = -1;
+        for (let z = 0; z < 24; z++) {
+          for (const pk of zonePeaks[z]) {
+            const sc = pk.v / ((kcx - pk.x)**2 + (kcy - pk.y)**2 + 64);
+            if (sc > fb) { fb = sc; bestZ = z; }
+          }
+        }
+      }
+      nextMap[slot] = bestZ;
+    }
+    for (const [extS, refS] of WC_EXTRA_SLOTS) nextMap[extS] = nextMap[refS];
+    slotToZone = nextMap;
+    zmapLocalDirty = true;
+
+    /* Build composite rainbow hot-spot diagnostic image */
+    const comp = new ImageData(w, h);
+    for (let i = 0, o = 0; i < w * h; i++, o += 4) {
+      let r = dd[o] >> 2, g = dd[o+1] >> 2, b = dd[o+2] >> 2;
+      for (let z = 0; z < 24; z++) {
+        const v = zoneDiffs[z][i];
+        if (v > 24) {
+          const [cr, cg, cb] = hexToRgb(ZONE_PALETTE[z]);
+          r = Math.min(255, r + ((cr * v) >> 8));
+          g = Math.min(255, g + ((cg * v) >> 8));
+          b = Math.min(255, b + ((cb * v) >> 8));
+        }
+      }
+      comp.data[o] = r; comp.data[o+1] = g; comp.data[o+2] = b; comp.data[o+3] = 255;
+    }
+    wcFrozenOverlay = comp;
+    markZmapEdited("Map: Webcam 24-LED Calibrated! (Click Apply / Save EEPROM)", "pill unsaved");
+    document.getElementById("wcStatusLbl").textContent = "24-LED Webcam Sweep Complete! Review map below & click 'Save Map to EEPROM'.";
+    renderZones();
+    renderKeyboard();
+    renderWebcamCanvas();
+  } finally {
+    wcSweeping = false;
+    await exitSpotlight();
+  }
 }
 
 async function loadZoneMapFromDevice(silent = false) {
@@ -1331,6 +1733,7 @@ async function loadZoneMapFromDevice(silent = false) {
     slotToZone = next;
   });
   if (ok) {
+    zmapLocalDirty = false;
     markZmapEdited("Map: Synced from Keyboard", "pill saved");
     renderZones();
     renderKeyboard();
@@ -1350,12 +1753,14 @@ async function pushZoneMapToDevice(save) {
     }
   });
   if (save) await sleep(55);
+  zmapLocalDirty = false;
   markZmapEdited(save ? "Map: Saved to Keyboard EEPROM!" : "Map: Applied Live in RAM (Fn+S to Save)", save ? "pill saved" : "pill unsaved");
   await refreshFromDevice(true);
 }
 
 function resetZoneMapDefault() {
   slotToZone = DEFAULT_SLOT_TO_ZONE.slice();
+  zmapLocalDirty = true;
   markZmapEdited("Map: Reset to Default 1D X-Estimate", "pill unsaved");
   renderZones();
   renderKeyboard();
@@ -1491,7 +1896,7 @@ function syncCommands() {
       `2. Password Lock  : Press Fn+= -> type password + Enter (Green x2). Optional: Fn+- -> press desired Lock Key. Press Fn+Del (or Lock Key) to lock (3 LEDs flash)!`,
       `3. 10 Text Macros : Press Fn+Tab -> press ${macKey} -> type text -> press Fn+Tab! Adjust typing speed (${macDelay}ms) with Fn+8 (faster) / Fn+9 (slower KVM).`,
       `4. Keep-Awake     : Fn+M (Mouse ${mEn.toUpperCase()}, ~${mStep}px, ~${mInt}s), Fn+N (NumLock ${nEn.toUpperCase()}, ~${nInt}s).`,
-      `5. Verify & SAVE  : Press Fn+P to type out live v2.5.0 config, then press Fn+S to SAVE everything to EEPROM (Green x2)!`
+      `5. Verify & SAVE  : Press Fn+P to type out live v2.5.2 config, then press Fn+S to SAVE everything to EEPROM (Green x2)!`
     ].join("\n");
   } else if (activeCmdTab === "linux") {
     const kmCmd = isFnLayer
@@ -1574,7 +1979,7 @@ async function refreshFromDevice(lightOnly = false) {
   return withHidLock(async () => {
     try {
       const info = await recvFeat08();
-      const ver = `${info[4]}.${info[5]}`;
+      const ver = `${info[4]}.${info[5]}.${info[27] || 0}`;
       const flags13 = info[13];
       const saveGen = info[19];
       const dirty = info[20];
@@ -1676,7 +2081,7 @@ async function refreshFromDevice(lightOnly = false) {
           }
         }
       }
-      if (!lightOnly) {
+      if (!lightOnly && !zmapLocalDirty) {
         const next = slotToZone.slice();
         let gotZmap = false;
         for (let start = 0; start < 126; start += 28) {
@@ -1927,6 +2332,54 @@ async function writeMacroSlot(save) {
   }
   if (save) await sleep(50);
   macroCache[idx] = { trigger_kc: tk, text: new TextDecoder().decode(raw) };
+  const wcCvs = document.getElementById("wcCanvas");
+  if (wcCvs) {
+    wcCvs.addEventListener("click", (e) => {
+      const rect = wcCvs.getBoundingClientRect();
+      const x = (e.clientX - rect.left) * (wcCvs.width / Math.max(1, rect.width));
+      const y = (e.clientY - rect.top) * (wcCvs.height / Math.max(1, rect.height));
+      wcFrozenOverlay = null;
+      if (wcNextCornerIdx >= 0 && wcNextCornerIdx < 4) {
+        wcCorners[wcNextCornerIdx] = [x, y];
+        wcNextCornerIdx++;
+        const names = ["Top-Left (Esc)", "Top-Right (KP -)", "Bottom-Right (KP Enter)", "Bottom-Left (LCtrl)"];
+        document.getElementById("wcStatusLbl").textContent = (wcNextCornerIdx < 4)
+          ? `Click Corner ${wcNextCornerIdx + 1}/4: ${names[wcNextCornerIdx]}`
+          : "All 4 corners aligned! Click 'Run 24-LED Webcam Sweep (~9s)'.";
+        if (wcNextCornerIdx >= 4) wcNextCornerIdx = -1;
+      } else {
+        let best = 0, bestD = Infinity;
+        wcCorners.forEach((p, idx) => { const d = (p[0]-x)**2 + (p[1]-y)**2; if (d < bestD) { bestD = d; best = idx; } });
+        wcCorners[best] = [x, y];
+      }
+      renderWebcamCanvas();
+    });
+  }
+  if ("hid" in navigator) {
+    navigator.hid.addEventListener("disconnect", (e) => {
+      if (hidDev && e.device === hidDev) {
+        hidDev = null;
+        spotlightHoldUntil = 0;
+        document.getElementById("btnConnect").textContent = "Connect Keyboard (WebHID)";
+        document.getElementById("connText").textContent = "Disconnected — Replug or click Connect Keyboard (WebHID)";
+        document.getElementById("lockPill").className = "pill offline";
+        document.getElementById("timerPill").className = "pill offline";
+      }
+    });
+    navigator.hid.addEventListener("connect", async (e) => {
+      if (!hidDev && e.device.vendorId === 0x3402 && e.device.productId === 0x0301) {
+        const has08 = e.device.collections && e.device.collections.some(c => c.featureReports && c.featureReports.some(r => r.reportId === 0x08));
+        if (has08) {
+          try {
+            if (!e.device.opened) await e.device.open();
+            hidDev = e.device;
+            document.getElementById("btnConnect").textContent = "Refresh Live State";
+            await refreshFromDevice();
+          } catch (_) {}
+        }
+      }
+    });
+  }
   renderMacroTable();
   await refreshFromDevice();
 }
@@ -1936,6 +2389,54 @@ async function clearMacroSlot(save) {
   macroCache[idx] = { trigger_kc: 0, text: "" };
   document.getElementById("macText").value = "";
   updateMacroLenLbl();
+  const wcCvs = document.getElementById("wcCanvas");
+  if (wcCvs) {
+    wcCvs.addEventListener("click", (e) => {
+      const rect = wcCvs.getBoundingClientRect();
+      const x = (e.clientX - rect.left) * (wcCvs.width / Math.max(1, rect.width));
+      const y = (e.clientY - rect.top) * (wcCvs.height / Math.max(1, rect.height));
+      wcFrozenOverlay = null;
+      if (wcNextCornerIdx >= 0 && wcNextCornerIdx < 4) {
+        wcCorners[wcNextCornerIdx] = [x, y];
+        wcNextCornerIdx++;
+        const names = ["Top-Left (Esc)", "Top-Right (KP -)", "Bottom-Right (KP Enter)", "Bottom-Left (LCtrl)"];
+        document.getElementById("wcStatusLbl").textContent = (wcNextCornerIdx < 4)
+          ? `Click Corner ${wcNextCornerIdx + 1}/4: ${names[wcNextCornerIdx]}`
+          : "All 4 corners aligned! Click 'Run 24-LED Webcam Sweep (~9s)'.";
+        if (wcNextCornerIdx >= 4) wcNextCornerIdx = -1;
+      } else {
+        let best = 0, bestD = Infinity;
+        wcCorners.forEach((p, idx) => { const d = (p[0]-x)**2 + (p[1]-y)**2; if (d < bestD) { bestD = d; best = idx; } });
+        wcCorners[best] = [x, y];
+      }
+      renderWebcamCanvas();
+    });
+  }
+  if ("hid" in navigator) {
+    navigator.hid.addEventListener("disconnect", (e) => {
+      if (hidDev && e.device === hidDev) {
+        hidDev = null;
+        spotlightHoldUntil = 0;
+        document.getElementById("btnConnect").textContent = "Connect Keyboard (WebHID)";
+        document.getElementById("connText").textContent = "Disconnected — Replug or click Connect Keyboard (WebHID)";
+        document.getElementById("lockPill").className = "pill offline";
+        document.getElementById("timerPill").className = "pill offline";
+      }
+    });
+    navigator.hid.addEventListener("connect", async (e) => {
+      if (!hidDev && e.device.vendorId === 0x3402 && e.device.productId === 0x0301) {
+        const has08 = e.device.collections && e.device.collections.some(c => c.featureReports && c.featureReports.some(r => r.reportId === 0x08));
+        if (has08) {
+          try {
+            if (!e.device.opened) await e.device.open();
+            hidDev = e.device;
+            document.getElementById("btnConnect").textContent = "Refresh Live State";
+            await refreshFromDevice();
+          } catch (_) {}
+        }
+      }
+    });
+  }
   renderMacroTable();
   if (!hidDev) return;
   const p = new Uint8Array(32);
@@ -2222,17 +2723,17 @@ async function flashViaWebHIDOrBridge(fw28k) {
 }
 
 /* __BEGIN_EMBEDDED_FW__ */
-const EMBEDDED_FW_VER = "2.5.1";
-const EMBEDDED_FW_SHA256 = "d75b91a52881122953c3722806616f06b35914ed785daa760e1c16df219e64dc";
+const EMBEDDED_FW_VER = "2.5.2";
+const EMBEDDED_FW_SHA256 = "7739c3efde84b4a925f4b5f658b1a514069ae7398d1a70df1f3b8d8c98e5b2fa";
 const EMBEDDED_FW_B64 = [
-  "AgCwAgFWAAAAAAAyAAAAAAAAADIAAAAAAAAAMgAAAAAAAAAyAAAAAAAAADIAAAAAAAAAMgAAAAAAAAACIbkAAAAA4vvq8oAsAADg",
-  "++rwgCTmtQIC6/YiAOK1AgLr8iIA4LUCAuvwIjD24KiCIPXT6sb1giKLgiIw9uaogiD12YDPEg2WgP7AAKiBGMDQtgAbGLZAAEAV",
-  "tmcAUBDA4OZUB7QGAFAE5lT49tDg0NDQADJ1gY4SAQzlgmADAgCBeQDpRABgG3oAkF9HeM51oAvkk/KjCLgAAgWg2fTa8nWg/+R4",
+  "AgCwAgFWAAAAAAAyAAAAAAAAADIAAAAAAAAAMgAAAAAAAAAyAAAAAAAAADIAAAAAAAAAMgAAAAAAAAACIaYAAAAA4vvq8oAsAADg",
+  "++rwgCTmtQIC6/YiAOK1AgLr8iIA4LUCAuvwIjD24KiCIPXT6sb1giKLgiIw9uaogiD12YDPEg2HgP7AAKiBGMDQtgAbGLZAAEAV",
+  "tmcAUBDA4OZUB7QGAFAE5lT49tDg0NDQADJ1gY4SAQzlgmADAgCBeQDpRABgG3oAkF8veM51oAvkk/KjCLgAAgWg2fTa8nWg/+R4",
   "//bY/XgA6EQAYAp5AHWgAOTzCdj8eM7oRAtgDHkMkAAA5PCj2PzZ+gIAgeT1seWBFBRgBfjk9tj95YEE+Xj/5PYY6LUBAoAD5ID1",
   "kAAAfhB/AOTwo9/79bHe93WCASLCr3WoAHWpAHXIAHWxAHXwpXRaAnsAws91IgEyroKvg44EjwUevv8BH+xNYAMAgPAir4J+AMPu",
   "n1AUdbEAkAfQwAfABhIBXNAG0AcOgOcidbEAdY8BkAB4EgFcdbIIkAB4EgFcdbwCkAGQEgFcdbEAdbwDdbIMInWHAHXYAHWtAHWu",
   "AHWvAHWrAHWsAHXhHHXiAHXjAHXkAHXlkHXmZ3XnOHXR4HXp/HXqP3XrP3XsP3Xt/3Xu/3Xv/3XZ/3WAHHWQP3WYP3WgP3WwAHWI",
-  "G3XAP3X4P3WMBXWlAHWMRXWmAHWMhXW7AHWMxXWNAHWMACJ1yAB1yQB1yi91y/h1zC91zfjCz9Ko0soi5YKQVp+T/3Q/X/50/279",
+  "G3XAP3X4P3WMBXWlAHWMRXWmAHWMhXW7AHWMxXWNAHWMACJ1yAB1yQB1yi91y/h1zC91zfjCz9Ko0soi5YKQVoeT/3Q/X/50/279",
   "7yMjVAP/cAjuQuLtUpCAHL8BCO5C4+1SmIARvwII7kLk7VKggAbuQuftUsB8BNz+dP9l+FQP/HT/ZYgl4Pt0MFtCBAAAAAB0/2X4",
   "VA/7dP9liCXg+nQwWkID73AI7kKQ7VLigBy/AQjuQpjtUuOAEb8CCO5CoO1S5IAG7kLA7VLnAAAAAOtc9YIifwFD4iBTkN+QACjA",
   "BxIBXNAHfgB1sQAw+gR/AIAUdYIBwAfABhIBcdAG0AcOvjwAQOJDkCBT4t/vYAMCAUAifwDvJCr1guQ0APWD7yR6+efw7yQ/9YLk",
@@ -2240,317 +2741,317 @@ const EMBEDDED_FW_B64 = [
   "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",
-  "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",
+  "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",
-  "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",
-  "AAA2AAAANwAAADgAAABPAAAAEAAAABEAAAAzAAAASQAAAAAAAAAAAAAANAAAAAAApVpLMoMB6gDpAOIAtwC2AM0AtQCKASMClAGS",
-  "AXAAbwAhAiQCAgAKABkAPAB4APoA9AEFAAoAHgA8AHgALAEsnrSgoaKkNKanpa42LTc4Jx4fICEiIyQlJrMzti63uJ/ExcbHyMnK",
-  "y8zNzs/Q0dLT1NXW19jZ2tvc3S8xMKOtNURFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdr7GwtT09PSBLTTcgR1BMdjMgdjIuNS4x",
-  "ICgxMDAwSHopID09PQpodHRwczovL2dpdGh1Yi5jb20vc2l1amFja3kvY2hpbWVyYV9rbTdfZ3BsX2Zpcm13YXJlCltOVk1dIEZu",
-  "K1M6U2F2ZSBGbitSOlJlbG9hZCBGbitFc2M6RGVmYXVsdHMKW0xPQ0tdIEZuK0RlbC9LZXk6TG9jayBGbis9OlB3ZCBGbistOktl",
-  "eSBFc2NAQm9vdDpJU1AKW01BQ1JPXSBGbitUYWItPktleS0+VHh0LT5GbitUYWIgRm4rOC85OjEuLjIwbXMKW0lORk9dIEZuK1Av",
-  "UHJ0U2M6Q2ZnIEZuK0gvRzpHdWlkZSAoRXNjOlN0b3ApCltNT1VTRV0gRm4rTS9CL0QgRm4rVXAvRG46UHggRm4rWy9dOlNlYyBG",
-  "bissLy4vLzpMRUQKW05VTUxLXSBGbitOL1QgRm4rOy8nOlNlYyBGbitLL0wvTzpMRUQKW1JHQl0gRm4rU2NyTGsvMS4uNy8wOldh",
-  "dmUuLlJpcHBsZSxIZWF0LE9mZiBGbitJbnMvUGdVcC9Ebi9aL1gvQwpbU1lTXSBGbitXaW4gRm4rVyBGbi1MYXllciBGbitCa3Nw",
-  "K0VzYzpJU1AoMDYwMzoxMDIwKQoAECfoA2QACgAwMTIzNDU2Nzg5QUJDREVGAE9OAE9GRgBvZmYAAAAAAHdhdmUAAAAAc3RhdGlj",
-  "AABicmVhdGhlAHNwZWN0cnVtY3VzdG9tAAByaXBwbGUAAGhlYXRtYXAAPT09IEtNNyBHUEx2MyB2Mi41LjAgKDEwMDBIeikgPT09",
-  "CltOVk1dIABVTlNBVkVEKEZuK1MpAFNBVkVEAERFRkFVTFQAIEdlbj0AIFNsb3Q9AApbUkdCXSAAIEJyPQAgU3BkPQAgIwAgTXV0",
-  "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",
+  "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",
+  "KQAAAAAAAAAAAAAACwAAAAkA/gA6Af4APgUAEAAAAAQAAAAAAAAAAgAAAAAYAP4APwb+ADsCAAAAAAAAKAAAAQAAAAAOAAAAEwAA",
+  "AAAAAACQAAAAAAAAACwAAAAMAAAAhwAACAAAAAAAAAAAAAAAAAQA/gA9BAAAEgAAAAAAAABkAAAAkQAAACsAAAA1AP4AQAcAABwA",
+  "AABNAAAAJAAAABYAAAAtAP4AQQgAACEAAAAvAAAAJQAAAAcAAAAuAP4AQgkAAAAAAAAwAAAAJgAAABoAAAAqAP4ARAsAAEYAAABK",
+  "AAAATAAAAAgAAAAPAP4ARQwAAEcAAABIAAAASwAAABQAAAANAP4AQwoAAIkAAAAxAAAAJwAAAAUAAABOAAAAUwAAAF8AAABcAAAA",
+  "WQAAABkAAAAiAAAAVAAAAGAAAABdAAAAWgAAABUAAAAjAAAAVQAAAGEAAABeAAAAWwAAABcA/gA8AwAAVgAAAFcAAACFAAAAWAAA",
+  "ABsAAAAfAAAAMgAAAAAAAABiAAAAYwAAAGUAAAAKAAAAUgAAAFAAAABRAAAAAAAAADkAAAA2AAAANwAAADgAAABPAAAAEAAAABEA",
+  "AAAzAAAASQAAAAAAAAAAAAAANAAAAAAApVpLMoMB6gDpAOIAtwC2AM0AtQCKASMClAGSAXAAbwAhAiQCAgAKABkAPAB4APoA9AEF",
+  "AAoAHgA8AHgALAEsnrSgoaKkNKanpa42LTc4Jx4fICEiIyQlJrMzti63uJ/ExcbHyMnKy8zNzs/Q0dLT1NXW19jZ2tvc3S8xMKOt",
+  "NURFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdr7GwtT09PSBLTTcgR1BMdjMgdjIuNS4yICgxMDAwSHopID09PQpodHRwczovL2dp",
+  "dGh1Yi5jb20vc2l1amFja3kvY2hpbWVyYV9rbTdfZ3BsX2Zpcm13YXJlCltOVk1dIEZuK1M6U2F2ZSBGbitSOlJlbG9hZCBGbitF",
+  "c2M6RGVmYXVsdHMKW0xPQ0tdIEZuK0RlbC9LZXk6TG9jayBGbis9OlB3ZCBGbistOktleSBFc2NAQm9vdDpJU1AKW01BQ1JPXSBG",
+  "bitUYWItPktleS0+VHh0LT5GbitUYWIgRm4rOC85OjEuLjIwbXMKW0lORk9dIEZuK1AvUHJ0U2M6Q2ZnIEZuK0gvRzpHdWlkZSAo",
+  "RXNjOlN0b3ApCltNT1VTRV0gRm4rTS9CL0QgRm4rVXAvRG46UHggRm4rWy9dOlNlYyBGbissLy4vLzpMRUQKW05VTUxLXSBGbitO",
+  "L1QgRm4rOy8nOlNlYyBGbitLL0wvTzpMRUQKW1JHQl0gRm4rU2NyTGsvMS4uNy8wOldhdmUuLlJpcHBsZSxIZWF0LE9mZiBGbitJ",
+  "bnMvUGdVcC9Ebi9aL1gvQwpbU1lTXSBGbitXaW4gRm4rVyBGbi1MYXllciBGbitCa3NwK0VzYzpJU1AoMDYwMzoxMDIwKQoAECfo",
+  "A2QACgAwMTIzNDU2Nzg5QUJDREVGAE9OAE9GRgBvZmYAAAAAAHdhdmUAAAAAc3RhdGljAABicmVhdGhlAHNwZWN0cnVtY3VzdG9t",
+  "AAByaXBwbGUAAGhlYXRtYXAAPT09IEtNNyBHUEx2MyB2Mi41LjIgKDEwMDBIeikgPT09CltOVk1dIABVTlNBVkVEKEZuK1MpAFNB",
+  "VkVEAERFRkFVTFQAIEdlbj0AIFNsb3Q9AApbUkdCXSAAIEJyPQAgU3BkPQAgIwAgTXV0ZT0ACltMT0NLXSBQd2Q9ACBLZXk9AEZu",
+  "K0RlbABGbisAUwAgV2luTGs9ACBXQVNEPQAKW01BQ1JPXSAALzEwIFNwZD0AbXMAIE0ACltLQV0gTT0AIEI9ACAAcyAAcHggWgAg",
+  "Tj0AcyBaAAECBQoPFCFAIyQlXiYqKCkALT1bXVwjOydgLC4vAF8re318fjoifjw+PwAvKi0rCjEyMzQ1Njc4OTAuAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
   "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
   "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
   "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
@@ -2625,10 +3126,12 @@ function downloadBuiltInFirmware() {
     alert("No embedded firmware found in this HTML build.");
     return;
   }
+  const url = URL.createObjectURL(new Blob([fw], { type: "application/octet-stream" }));
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([fw], { type: "application/octet-stream" }));
+  a.href = url;
   a.download = `chimera_km7_gpl_v${EMBEDDED_FW_VER}_isp.bin`;
   a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
   logISP(`Downloaded embedded GPLv3 v${EMBEDDED_FW_VER} firmware (${fw.length} B, SHA-256 ${EMBEDDED_FW_SHA256.slice(0, 16)}...).`);
 }
 
@@ -2703,10 +3206,12 @@ async function backupFirmware() {
       try { await cmdDev.sendFeatureReport(0x05, new Uint8Array([0x5A, 0, 0, 0, 0])); } catch (_) {}
     }
     setISPProg(100);
+    const url = URL.createObjectURL(new Blob([blobBytes], { type: "application/octet-stream" }));
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([blobBytes], { type: "application/octet-stream" }));
+    a.href = url;
     a.download = "chimera_km7_backup_28k.bin";
     a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
     logISP(`Downloaded 28,672-byte backup (chimera_km7_backup_28k.bin) and rebooted keyboard!`);
   } catch (e) {
     logISP("Backup Error: " + e.message);
@@ -2733,6 +3238,7 @@ async function reloadEEPROM() {
   const p = new Uint8Array(32);
   p[0] = 0xB2; p[1] = 3;
   if (await sendFeat08(p)) {
+    zmapLocalDirty = false;
     await sleep(25);
     await refreshFromDevice();
   }
@@ -2784,6 +3290,54 @@ async function reloadEEPROM() {
     KB_ROWS.forEach(r => r.forEach(it => { if (!it.gap && it.s === s) hitItem = it; }));
     if (hitItem) selectKeyItem(hitItem, true);
   });
+  const wcCvs = document.getElementById("wcCanvas");
+  if (wcCvs) {
+    wcCvs.addEventListener("click", (e) => {
+      const rect = wcCvs.getBoundingClientRect();
+      const x = (e.clientX - rect.left) * (wcCvs.width / Math.max(1, rect.width));
+      const y = (e.clientY - rect.top) * (wcCvs.height / Math.max(1, rect.height));
+      wcFrozenOverlay = null;
+      if (wcNextCornerIdx >= 0 && wcNextCornerIdx < 4) {
+        wcCorners[wcNextCornerIdx] = [x, y];
+        wcNextCornerIdx++;
+        const names = ["Top-Left (Esc)", "Top-Right (KP -)", "Bottom-Right (KP Enter)", "Bottom-Left (LCtrl)"];
+        document.getElementById("wcStatusLbl").textContent = (wcNextCornerIdx < 4)
+          ? `Click Corner ${wcNextCornerIdx + 1}/4: ${names[wcNextCornerIdx]}`
+          : "All 4 corners aligned! Click 'Run 24-LED Webcam Sweep (~9s)'.";
+        if (wcNextCornerIdx >= 4) wcNextCornerIdx = -1;
+      } else {
+        let best = 0, bestD = Infinity;
+        wcCorners.forEach((p, idx) => { const d = (p[0]-x)**2 + (p[1]-y)**2; if (d < bestD) { bestD = d; best = idx; } });
+        wcCorners[best] = [x, y];
+      }
+      renderWebcamCanvas();
+    });
+  }
+  if ("hid" in navigator) {
+    navigator.hid.addEventListener("disconnect", (e) => {
+      if (hidDev && e.device === hidDev) {
+        hidDev = null;
+        spotlightHoldUntil = 0;
+        document.getElementById("btnConnect").textContent = "Connect Keyboard (WebHID)";
+        document.getElementById("connText").textContent = "Disconnected — Replug or click Connect Keyboard (WebHID)";
+        document.getElementById("lockPill").className = "pill offline";
+        document.getElementById("timerPill").className = "pill offline";
+      }
+    });
+    navigator.hid.addEventListener("connect", async (e) => {
+      if (!hidDev && e.device.vendorId === 0x3402 && e.device.productId === 0x0301) {
+        const has08 = e.device.collections && e.device.collections.some(c => c.featureReports && c.featureReports.some(r => r.reportId === 0x08));
+        if (has08) {
+          try {
+            if (!e.device.opened) await e.device.open();
+            hidDev = e.device;
+            document.getElementById("btnConnect").textContent = "Refresh Live State";
+            await refreshFromDevice();
+          } catch (_) {}
+        }
+      }
+    });
+  }
   renderMacroTable();
   renderKeyboard();
   renderZones();
@@ -2799,7 +3353,7 @@ async function reloadEEPROM() {
         localBridge = await r.json();
         if (localBridge.ok && localBridge.has_sinowisp) {
           document.getElementById("ispModeBanner").innerHTML =
-            `<strong>Local ISP Flash Bridge Connected (<code>${localBridge.platform}</code> / <code>sinowisp</code>):</strong> 1-click Firmware Backup &amp; Flashing in this browser tab is ready! Live settings &amp; keymap run directly over WebHID.`;
+            `<strong>Local ISP Flash Bridge Connected (<code>${escapeHtml(localBridge.platform)}</code> / <code>sinowisp</code>):</strong> 1-click Firmware Backup &amp; Flashing in this browser tab is ready! Live settings &amp; keymap run directly over WebHID.`;
         }
       }
     }

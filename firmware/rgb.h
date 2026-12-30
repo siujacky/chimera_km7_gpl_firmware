@@ -41,6 +41,11 @@ extern __xdata uint8_t g_custom_r[CHIMERA_RGB_ZONES];
 extern __xdata uint8_t g_custom_g[CHIMERA_RGB_ZONES];
 extern __xdata uint8_t g_custom_b[CHIMERA_RGB_ZONES];
 extern __xdata uint8_t g_slot_to_zone[CHIMERA_KEYMAP_SLOTS];
+extern __xdata uint8_t g_spot_frames;
+extern __xdata uint8_t g_spot_zone;
+extern __xdata uint8_t g_spot_r;
+extern __xdata uint8_t g_spot_g;
+extern __xdata uint8_t g_spot_b;
 
 void rgb_init(void);
 void rgb_reset_defaults(void);
@@ -73,6 +78,7 @@ void rgb_banner(uint8_t code);
 } while (0)
 
 /* Onboard keyboard RGB controls */
+void rgb_set_mode(uint8_t mode);
 void rgb_cycle_mode(void);
 void rgb_cycle_color(void);
 void rgb_step_brightness(int8_t dir);

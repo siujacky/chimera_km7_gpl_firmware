@@ -2,7 +2,7 @@
 
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
-This document is the complete **engineering handover, silicon hardware map, reverse-engineering reference, and hard-won lessons-learned playbook** for the **iBUYPOWER Chimera KM7** open-source GPLv3 firmware (`v2.5.1`) and host tooling (`WebHID Studio`, `chimera-km7-ctl`, `chimera_km7_ui.py`).
+This document is the complete **engineering handover, silicon hardware map, reverse-engineering reference, and hard-won lessons-learned playbook** for the **iBUYPOWER Chimera KM7** open-source GPLv3 firmware (`v2.5.2`) and host tooling (`WebHID Studio`, `webcam_map_leds.py`, `chimera-km7-ctl`, `chimera_km7_ui.py`).
 
 It is written specifically so that **the next AI agent or human firmware engineer** can pick up this repository cold and safely modify, verify, flash, and release new firmware **without bricking the keyboard, corrupting 8051 ISR RAM, breaking clean-room GPLv3 licensing, or tripping SDCC compiler traps**.
 
@@ -42,7 +42,8 @@ It is written specifically so that **the next AI agent or human firmware enginee
 | `releases/chimera_km7_webhid_studio.html` | Auto-generated standalone mirror of `readme.html` published to GitHub Releases & GitHub Pages |
 | `tools/make_image.py` | Builds `28,672 B` ISP `.bin`/`.hex` + `32,768 B` simulator `.bin`/`.hex` (with clean-room 15-byte open sim bootloader stub when `STOCK_BL=-`) and runs static binary safety assertions |
 | `tools/embed_firmware_html.py` | Embeds `build/chimera_km7_gpl_isp.bin` (Base64 + SHA-256) into `readme.html` and syncs `releases/` |
-| `tools/sim_verify.py` | Pre-flash gate: static `.map` zero-`__gptr*` check, static `.asm` disjoint ISR call-graph audit, and 7 `ucsim_51` tests (cold boot, `Esc` ISP recovery, cycle benchmark + 0-tick debounce, 3-LED lock blink, runtime ISP, locked ISP firewall + Numpad PIN unlock, and `v2.5` reactive Heatmap + dual-layer `Fn` + macro speed) |
+| `tools/webcam_map_leds.py` | Zero-dependency stdlib Python + `ffmpeg` webcam 24-LED (`Z00..Z23`) <-> 104-key auto-calibrator (homography + dark-frame subtraction + multi-LED peak detection + diagnostic PNG) |
+| `tools/sim_verify.py` | Pre-flash gate: static `.map` zero-`__gptr*` check, static `.asm` disjoint ISR call-graph audit (`lcall/acall/ljmp/ajmp/sjmp`), and 7 `ucsim_51` tests (cold boot, `Esc` ISP recovery, cycle benchmark + 0-tick debounce, 3-LED lock blink, runtime ISP, locked ISP firewall + Numpad PIN unlock, and `v2.5.2` reactive Heatmap + non-destructive spotlight + dual-layer `Fn` + macro speed) |
 | `udev/62-sinowealth-isp.rules` | Linux `uaccess` udev rules for rootless WebHID, Python UI, and C CLI access (`3402:0301` & `0603:1020`) |
 
 ---
@@ -263,7 +264,11 @@ make flash
   1. **Non-Linear PCB Column Routing vs Physical RGB Zones:** Electrical columns `0..20` do **not** run left-to-right across the keyboard chassis (e.g., `Caps Lock` Slot `114` is Col 19 `P6.1` at left edge `Z00`, while `Right Shift` Slot `3` is Col 0 `P1.4` at `Z14`). Reactive per-key lighting must map `slot -> zone` through `k_slot_to_zone[126]` in `__code`, and suppress `rgb_notify_keypress()` while locked or recording passwords to prevent visual side-channel leaks.
   2. **Avoid `%` with `1u` on SDCC `mcs51`:** Writing `(u8 + 1u) % N` promotes `u8` to 16-bit `unsigned int` (because `1u` is 16-bit), pulling SDCC's `__moduint` division library (`~240 B`) into ROM! Simple wrap comparisons (`if (++x >= N) x = 0;`) link **zero** `__div*` / `__mod*` helpers.
   3. **`tools/make_image.py` Keymap Regex Invariant:** `parse_keymap_from_c()` parses `k_default_keymap` using literal `0x([0-9A-Fa-f]{2})u?` 4-tuples (`128` entries). Always write hex literals (e.g. `{ 0xFEu, 0x00u, 0x3Au, 0x01u }`), never symbolic `#define` names, inside `k_default_keymap` in `firmware/keymap.c`.
-- **Current Resource Headroom (`v2.5.0`):**
-  - **Code Flash (`0x0000..0x61FF`):** Fits within `< 0x6200` (`25,088 B`) on both `SDCC 4.6.0` and Ubuntu 24.04 `SDCC 4.2.0` (`0` `__gptr*`, `0` `__div*`/`__mod*`). If adding major features in `v2.6+`, either install upstream SDCC `4.4+` in `.github/workflows/release.yml` (`+550 B` headroom) or dictionary-compress `k_quick_guide[]` (`+250 B`).
-  - **Internal Stack (`IRAM`):** `114 B` dedicated hardware stack.
-  - **External RAM (`XRAM`):** `1,199 B` free (`2,897 / 4,096 B` used; dual-layer `Fn` keymap reused existing `kp[0]`/`kp[3]` bytes for `0 B` extra XRAM & `0 B` extra Flash sectors!).
+  4. **`SH68F903A` USB SIE `USBIF1_OVER` & `EP0CON` Hardware Rules (`v2.5.2`):**
+     - `USBIE1` (`0x5F`) enables `USBIF1_OVER` (`0x40`). `usb_isr()` **must** unconditionally clear `USBIF1_OVER | USBIF1_OW` on every entry (`OEM 0x2EDB: ANL USBIF1, #0x9F`); clearing `OVER` only inside `if (if1 & USBIF1_SETUP)` causes a permanent `usb_isr()` interrupt livelock if an `EP0` packet overlaps the `720 µs` `EA = 0` WS2812B bit-bang window without `SETUP`.
+     - `SH68F903A` requires `EPCON_OEPRDY == 1` (`0x01`) in `EP0_IDLE` to receive `SETUP` packets, and does **not** auto-clear `EPCON_IEPSTL | EPCON_OEPSTL` on `SETUP` — always clear STALL bits on `USBIF1_SETUP` and re-arm `ep0_arm_rx()` (`USBIF1 &= ~USBIF1_OVER; EP0CON |= EPCON_OEPRDY`) upon `EP0_STATUS_IN` / `EP0_STATUS_OUT` completion (`OEM 0x3C87` / `0x2F5A`).
+  5. **Non-Destructive Hardware Spotlight (`CMD08_GPL_SET_ZONE = 0xA1`, `flush_flag = 2 / 3`):** Calibration & webcam sweeps must use `SET_ZONE_FLUSH_SPOTLIGHT` (`2`) and `SET_ZONE_FLUSH_SPOT_EXIT` (`3`) so `g_spot_frames` overlays the live WS2812B frame without mutating `g_rgb_cfg.mode`, `g_custom_r/g/b[24]`, or `g_nvm_dirty`.
+- **Current Resource Headroom (`v2.5.2`):**
+  - **Code Flash (`0x0000..0x61FF`):** `24,367 / 25,088 B` (`0x5F2E < 0x6200` on `SDCC 4.6.0`, fits within `< 0x6200` on Ubuntu 24.04 `SDCC 4.2.0`; `0` `__gptr*`, `0` `__div*`/`__mod*`). If adding major features in `v2.6+`, either install upstream SDCC `4.4+` in `.github/workflows/*.yml` (`+550 B` headroom) or dictionary-compress `k_quick_guide[]` (`+250 B`).
+  - **Internal Stack (`IRAM`):** `113 B` dedicated hardware stack.
+  - **External RAM (`XRAM`):** `1,074 B` free (`3,022 / 4,096 B` used, including live-editable `g_slot_to_zone[126]`).

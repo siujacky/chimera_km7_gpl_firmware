@@ -84,6 +84,14 @@ void keepawake_reset_defaults(void)
     keepawake_on_cfg_updated();
 }
 
+static void set_cd_atomic(__xdata uint16_t *dst, uint16_t val)
+{
+    __bit saved_ea = EA;
+    EA   = 0;
+    *dst = val;
+    EA   = saved_ea;
+}
+
 void keepawake_on_cfg_updated(void)
 {
     if (g_ka_cfg.mouse_interval_sec == 0u || g_ka_cfg.mouse_interval_sec > 3600u) {
@@ -104,8 +112,8 @@ void keepawake_on_cfg_updated(void)
         g_ka_cfg.numlock_led_zone = 0u;
     }
 
-    g_ka_mouse_cd_sec   = g_ka_cfg.mouse_interval_sec;
-    g_ka_numlock_cd_sec = g_ka_cfg.numlock_interval_sec;
+    set_cd_atomic(&g_ka_mouse_cd_sec, g_ka_cfg.mouse_interval_sec);
+    set_cd_atomic(&g_ka_numlock_cd_sec, g_ka_cfg.numlock_interval_sec);
 
     g_status_flags &= (uint8_t)~(STATUS_FLAG_MOUSE_KA | STATUS_FLAG_NUMLOCK_KA);
     if (g_ka_cfg.flags & KA_FLAG_MOUSE_EN)   { g_status_flags |= STATUS_FLAG_MOUSE_KA; }
@@ -126,14 +134,6 @@ void keepawake_init(void)
     g_ka_anim_bits   = 0u;
     g_ka_trigger_req = 0u;
     keepawake_reset_defaults();
-}
-
-static void set_cd_atomic(__xdata uint16_t *dst, uint16_t val)
-{
-    __bit saved_ea = EA;
-    EA   = 0;
-    *dst = val;
-    EA   = saved_ea;
 }
 static __xdata uint8_t *ka_led_ptr(uint8_t is_numlock)
 {

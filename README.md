@@ -1,4 +1,4 @@
-# Chimera KM7 Open-Source GPLv3 Firmware (`v2.5.1` — True-1000 Hz, Physical LED↔Key Mapper, Reactive RGB, Dual-Layer `Fn` & Adjustable Macro Speed), Full WebHID Studio & Flasher, CLI & Python UI
+# Chimera KM7 Open-Source GPLv3 Firmware (`v2.5.2` — True-1000 Hz, Webcam & Non-Destructive LED↔Key Mapper, Reactive RGB, Dual-Layer `Fn` & Adjustable Macro Speed), Full WebHID Studio & Flasher, CLI & Python UI
 
 Clean-room **GNU GPLv3+** 8051 keyboard firmware (built with **SDCC**), interactive single-file **WebHID & visual configurator** ([readme.html](readme.html)), Linux HID CLI (`chimera-km7-ctl`), and zero-dependency **Windows / Linux Python GUI & CLI** (`gui/chimera_km7_ui.py`) for the **iBUYPOWER Chimera KM7** RGB keyboard (`USB VID:PID 3402:0301`, **Sino Wealth `SH68F903A` / `BYK903`** 1T 8051 MCU).
 
@@ -19,10 +19,12 @@ You do **not** need to install SDCC, Python, drivers, or any flashing software t
 3. **Configure Every Setting Live & Save to EEPROM:**
    - Click **Connect Keyboard (WebHID)** (`3402:0301`) to control 24-zone RGB (including **Per-Key Reactive Ripple** & **Thermal Typing Heatmap**), **Card 3 & Card 6: Dual-Layer Base + Programmable `Fn` Keymap**, **Card 4: Keyboard Password Lock & Custom Lock Key**, **Card 5: 10-Slot `Fn + Key` Text Macro Studio & Adjustable `1..20 ms` Typing Speed**, `1..1000 px` Smooth Mouse Keep-Awake & Square Boot Demo, Auto NumLock 3× Flash, Win-Lock, and WASD-Swap—then press **`Fn + S`** (or click **Save EEPROM (`Fn+S`)**) to save permanently!
 
-## Key Features (`v2.5.1`)
+## Key Features (`v2.5.2`)
 
-- **Interactive Physical LED (`Z00..Z23`) $\leftrightarrow$ Key Mapper & 1-LED Hardware Spotlight (`0xA4`/`0xA5`):**
-  - Open **[readme.html](readme.html)** and click **`LED <-> Key Physical Map (Z00..Z23)`**: every keycap shows its assigned LED zone (`Z00..Z23`), clicking any key (or pressing it physically) lights **ONLY its assigned LED** on your real keyboard so you can verify proximity, and **Calibrate Mode** steps `Z00 -> Z23` one glowing LED at a time so you can click/press the keys surrounding each physical LED and save your exact PCB LED map directly to keyboard EEPROM (`Sector 0x36 @ 0x6CA0`)!
+- **Webcam & Interactive Physical LED (`Z00..Z23`) $\leftrightarrow$ Key Mapper + Non-Destructive 1-LED Spotlight (`0xA1`/`0xA4`/`0xA5`):**
+  - Open **[readme.html](readme.html)** and click **`LED <-> Key Physical Map (Z00..Z23)`**:
+    - **Inspect & Calibrate Modes:** Every keycap shows its assigned LED zone (`Z00..Z23`); clicking or physically pressing any key lights **ONLY its assigned LED** via a **non-destructive hardware spotlight overlay** (`SET_ZONE_FLUSH_SPOTLIGHT`, preserving your active RGB mode, 24-zone custom palette, and EEPROM dirty state!).
+    - **Zero-Install Browser & CLI Webcam Auto-Calibrator (`~9s`):** Click **`3. Webcam Auto-Calibrate (~9s)`** directly inside [readme.html](readme.html) (or run `python3 tools/webcam_map_leds.py --save` with `ffmpeg` and zero `pip` packages!) to automatically capture dark-subtracted frames across `Z00..Z23`, resolve multi-LED parallel zones through a 4-corner perspective homography, generate an annotated LED hot-spot PNG (`build/webcam_led_map.png`), and save your calibrated map to `Sector 0x36 @ 0x6CA0`!
 - **Per-Key Reactive RGB Typing Effects (`Fn + 6` Ripple & `Fn + 7` Thermal Heatmap):**
   - Driven by an exact 126-slot physical chassis coordinate lookup table (`k_slot_to_zone[126]` in `__code`) mapping non-linear PCB columns (`0..20`) to physical horizontal LED zones (`Z00..Z23`):
     - **Reactive Key Ripple (`RGB_MODE_RIPPLE = 6`, `Fn + 6`):** Up to 4 concurrent expanding color wavefronts radiate outward left & right from the exact key you strike.
@@ -112,9 +114,12 @@ make restore-stock  # Restore local stock OEM firmware backup if present
 
 ```bash
 ./build/chimera-km7-ctl info
-./build/chimera-km7-ctl rgb spotlight 0         # Light ONLY physical LED Z00 white (other 23 LEDs OFF)
+./build/chimera-km7-ctl rgb spotlight 0         # Non-destructive 1-LED spotlight on Z00 (preserves custom RGB palette)
+./build/chimera-km7-ctl rgb spotlight off       # Exit spotlight overlay & restore active RGB mode
 ./build/chimera-km7-ctl rgb zonemap             # Show which keys map to each physical LED Z00..Z23
 ./build/chimera-km7-ctl rgb map-key ESC 0 --save
+python3 tools/webcam_map_leds.py --preview      # Snap framing check PNG with auto-detected 4 keyboard corners
+python3 tools/webcam_map_leds.py --save         # Run ~9s 24-LED webcam auto-calibration & save to EEPROM
 ./build/chimera-km7-ctl rgb mode ripple --color 00E5FF --speed 3 --save
 ./build/chimera-km7-ctl rgb mode heatmap --speed 2
 ./build/chimera-km7-ctl keymap set-fn H LEFT --save

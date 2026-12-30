@@ -99,7 +99,7 @@ static const __code uint8_t k_dev_desc[18] = {
     8u,                       /* bMaxPacketSize0 = 8 */
     (uint8_t)(CHIMERA_VID & 0xFFu), (uint8_t)(CHIMERA_VID >> 8),
     (uint8_t)(CHIMERA_PID & 0xFFu), (uint8_t)(CHIMERA_PID >> 8),
-    0x51u, 0x02u,             /* bcdDevice 2.51 (Live Physical LED-to-Key Zone Mapping) */
+    0x52u, 0x02u,             /* bcdDevice 2.52 (Non-Destructive LED Spotlight & Webcam Mapper) */
     1u, 2u, 3u,
     1u
 };
@@ -162,18 +162,30 @@ static __xdata uint8_t  s_query_cmd;
 static __xdata uint8_t  s_query_arg;
 static __xdata uint8_t  s_query_arg2;
 
+static void ep0_arm_rx(void)
+{
+    USBIF1 &= (uint8_t)~USBIF1_OVER;
+    EP0CON |= EPCON_OEPRDY;
+}
+
 static void ep0_stall(void)
 {
     s_ep0_stage = EP0_IDLE;
-    EP0CON |= (uint8_t)(EPCON_IEPSTL | EPCON_OEPSTL | EPCON_OEPRDY);
+    EP0CON |= (uint8_t)(EPCON_IEPSTL | EPCON_OEPSTL);
+    ep0_arm_rx();
 }
 
 static void ep0_ack_status_in(void)
 {
-    EP0CON |= EPCON_OEPRDY;
+    /*
+     * SH68F903A USB SIE hardware sequence (verified against OEM 0x42FA & ROM 0x7992):
+     * Hold OEPRDY=0 (with OEPSTL=1) while STATUS_IN ZLP is in flight so an overlapping
+     * packet during 720 us EA=0 WS2812B bit-bang cannot overwrite EP0_OUT_BUF; then
+     * re-arm OEPRDY via ep0_arm_rx() as soon as USBIF2_IEP0 completes STATUS_IN.
+     */
     s_ep0_stage = EP0_STATUS_IN;
     IEP0CNT &= 0xF0u;
-    EP0CON |= EPCON_IEPRDY;
+    EP0CON |= (uint8_t)(EPCON_OEPSTL | EPCON_IEPRDY);
 }
 
 static void ep0_send_next_chunk(void)
@@ -181,6 +193,7 @@ static void ep0_send_next_chunk(void)
     uint8_t n, i;
     if (s_in_done) {
         s_ep0_stage = EP0_STATUS_OUT;
+        ep0_arm_rx();
         return;
     }
     n = (s_in_left > EP0_BUF_SIZE) ? (uint8_t)EP0_BUF_SIZE : (uint8_t)s_in_left;
@@ -217,7 +230,7 @@ static void ep0_start_in(uint8_t from_xdata, uint16_t len, uint16_t wlen)
     s_in_exact_wlen = (len == wlen) ? 1u : 0u;
     s_in_done       = 0u;
     s_ep0_stage     = EP0_DATA_IN;
-    EP0CON |= EPCON_OEPRDY;
+    ep0_arm_rx();
     ep0_send_next_chunk();
 }
 
@@ -231,7 +244,7 @@ static void ep0_start_out(uint8_t target, uint16_t wlen)
     s_out_expected = (uint8_t)wlen;
     s_out_got      = 0u;
     s_ep0_stage    = EP0_DATA_OUT;
-    EP0CON |= EPCON_OEPRDY;
+    ep0_arm_rx();
 }
 
 static void build_vendor08_tx(void)
@@ -274,11 +287,8 @@ static void build_vendor08_tx(void)
         const __xdata uint8_t *ka_raw = (const __xdata uint8_t *)&g_ka_cfg;
         _Static_assert(sizeof(keepawake_cfg_t) == 15u, "keepawake_cfg_t must be 15 packed bytes");
         s_ep0_tx_buf[1] = CMD08_GPL_GET_KEEPAWAKE;
-        for (i = 0u; i < 4u; i++) {
-            s_ep0_tx_buf[2u + i] = ka_raw[i];
-        }
-        for (i = 0u; i < 10u; i++) {
-            s_ep0_tx_buf[6u + i] = ka_raw[5u + i];
+        for (i = 0u; i < 14u; i++) {
+            s_ep0_tx_buf[2u + i] = ka_raw[(i < 4u) ? i : (uint8_t)(i + 1u)];
         }
         s_ep0_tx_buf[16] = (uint8_t)(g_ka_mouse_cd_sec & 0xFFu);
         s_ep0_tx_buf[17] = (uint8_t)(g_ka_mouse_cd_sec >> 8);
@@ -388,6 +398,7 @@ static void build_vendor08_tx(void)
         s_ep0_tx_buf[24] = g_macro_used_count;
         s_ep0_tx_buf[25] = g_sec_lock_use_fn ? 1u : 0u;
         s_ep0_tx_buf[26] = g_typer_delay_ms;
+        s_ep0_tx_buf[27] = CHIMERA_FW_VER_PATCH;
     }
 }
 
@@ -479,22 +490,29 @@ static void handle_vendor08_rx_isr(void)
     }
 
     if (cmd == CMD08_GPL_SET_ZONE) {
-        z = s_ep0_rx_buf[2];
+        z   = s_ep0_rx_buf[2];
+        sub = s_ep0_rx_buf[6];
+        if (sub >= SET_ZONE_FLUSH_SPOTLIGHT) {
+            g_spot_frames = (sub == SET_ZONE_FLUSH_SPOTLIGHT && (z < CHIMERA_RGB_ZONES || z == 0xFFu)) ? 0xFFu : 0u;
+            g_spot_zone   = z;
+            g_spot_r      = s_ep0_rx_buf[3];
+            g_spot_g      = s_ep0_rx_buf[4];
+            g_spot_b      = s_ep0_rx_buf[5];
+            g_usb_rgb_flush_now = 1u;
+            g_rgb_dirty         = 1u;
+            return;
+        }
         g_rgb_cfg.mode  = RGB_MODE_CUSTOM;
         g_rgb_cfg.muted = 0u;
-        if (z == 0xFFu) {
-            for (i = 0u; i < CHIMERA_RGB_ZONES; i++) {
+        for (i = 0u; i < CHIMERA_RGB_ZONES; i++) {
+            if (z == 0xFFu || z == i) {
                 g_custom_r[i] = s_ep0_rx_buf[3];
                 g_custom_g[i] = s_ep0_rx_buf[4];
                 g_custom_b[i] = s_ep0_rx_buf[5];
             }
-        } else if (z < CHIMERA_RGB_ZONES) {
-            g_custom_r[z] = s_ep0_rx_buf[3];
-            g_custom_g[z] = s_ep0_rx_buf[4];
-            g_custom_b[z] = s_ep0_rx_buf[5];
         }
         g_nvm_dirty |= NVM_DIRTY_ZONES;
-        if (s_ep0_rx_buf[6]) {
+        if (sub) {
             goto mark_rgb_flush;
         }
         goto mark_rgb_dirty;
@@ -570,12 +588,9 @@ static void handle_vendor08_rx_isr(void)
         /* Clamped before next 1ms tick in main() via g_usb_ka_cfg_updated -> keepawake_on_cfg_updated() */
         __xdata uint8_t *ka_raw = (__xdata uint8_t *)&g_ka_cfg;
         ka_raw[0] = (uint8_t)(s_ep0_rx_buf[2] & 0x07u);
-        ka_raw[1] = s_ep0_rx_buf[3];
-        ka_raw[2] = s_ep0_rx_buf[4];
-        ka_raw[3] = s_ep0_rx_buf[5];
         ka_raw[4] = s_ep0_rx_buf[21];
-        for (i = 0u; i < 10u; i++) {
-            ka_raw[5u + i] = s_ep0_rx_buf[6u + i];
+        for (i = 1u; i < 14u; i++) {
+            ka_raw[(i < 4u) ? i : (uint8_t)(i + 1u)] = s_ep0_rx_buf[2u + i];
         }
         g_nvm_dirty         |= NVM_DIRTY_SETTINGS;
         g_usb_ka_cfg_updated = 1u;
@@ -683,8 +698,9 @@ static void handle_vendor08_rx_isr(void)
 mark_rgb_flush:
     g_usb_rgb_flush_now = 1u;
 mark_rgb_dirty:
-    g_nvm_dirty |= NVM_DIRTY_SETTINGS;
-    g_rgb_dirty  = 1u;
+    g_spot_frames = 0u;
+    g_nvm_dirty  |= NVM_DIRTY_SETTINGS;
+    g_rgb_dirty   = 1u;
 }
 
 static void handle_setup_packet(void)
@@ -954,14 +970,17 @@ void usb_isr(void) __interrupt(INT_VEC_USB)
         return;
     }
 
-    if (if1 & (uint8_t)(USBIF1_SOF | USBIF1_RESM | USBIF1_SUSP)) {
-        USBIF1 &= (uint8_t)~(USBIF1_SOF | USBIF1_RESM | USBIF1_SUSP);
+    /* Always clear OVER/OW too so a solo USBIF1_OVER (enabled in USBIE1=0x5F) can never ISR-livelock! */
+    if (if1 & (uint8_t)(USBIF1_SOF | USBIF1_RESM | USBIF1_SUSP | USBIF1_OVER | USBIF1_OW)) {
+        USBIF1 &= (uint8_t)~(USBIF1_SOF | USBIF1_RESM | USBIF1_SUSP | USBIF1_OVER | USBIF1_OW);
     }
 
     if (if1 & USBIF1_SETUP) {
         if ((USBIF2 & USBIF2_IEP0) && s_ep0_stage == EP0_STATUS_IN) {
             apply_pending_status_in();
         }
+        /* SH68F903A SIE does not auto-clear EP0 STALL bits on SETUP; clear explicitly per USB 2.0 8.5.3 */
+        EP0CON &= (uint8_t)~(EPCON_IEPSTL | EPCON_OEPSTL);
         USBIF1 &= (uint8_t)~(USBIF1_SETUP | USBIF1_OVER | USBIF1_OW);
         USBIF2 &= (uint8_t)~(USBIF2_IEP0 | USBIF2_OEP0);
         s_ep0_stage     = EP0_IDLE;
@@ -999,11 +1018,11 @@ void usb_isr(void) __interrupt(INT_VEC_USB)
                 s_out_target = OUT_TARGET_NONE;
                 ep0_ack_status_in();
             } else {
-                EP0CON |= EPCON_OEPRDY;
+                ep0_arm_rx();
             }
         } else {
             s_ep0_stage = EP0_IDLE;
-            EP0CON |= EPCON_OEPRDY;
+            ep0_arm_rx();
         }
     }
 
@@ -1014,6 +1033,8 @@ void usb_isr(void) __interrupt(INT_VEC_USB)
         } else if (s_ep0_stage == EP0_STATUS_IN) {
             s_ep0_stage = EP0_IDLE;
             apply_pending_status_in();
+            EP0CON &= (uint8_t)~EPCON_OEPSTL;
+            ep0_arm_rx();
         }
     }
 

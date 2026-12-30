@@ -66,7 +66,7 @@ def verify_disjoint_isr_callgraph(build_dir):
     cur_fn = None
     label_re = re.compile(r"^\s*(_[A-Za-z0-9_]+):\s*$")
     # Match lcall / acall (and tail-call ljmp/ajmp/sjmp to global _symbol)
-    call_re  = re.compile(r"^\s*(?:lcall|acall|ljmp|ajmp)\s+(_[A-Za-z0-9_]+)\b")
+    call_re  = re.compile(r"^\s*(?:lcall|acall|ljmp|ajmp|sjmp)\s+(_[A-Za-z0-9_]+)\b")
 
     for asm_path in sorted(glob.glob(os.path.join(build_dir, "*.asm"))):
         with open(asm_path, "r", encoding="utf-8", errors="ignore") as fp:
@@ -173,11 +173,11 @@ def main():
         "run",
         "del 1",
         "step 5000",
-        "dump sfr 0x91 0x95",
+        "dump sfr 0x91 0x97",
     ])
     norm1 = re.sub(r"\s+", " ", out1.lower())
-    assert "0x91 c0" in norm1 or "c0 00 00 5f 11" in norm1, f"usb_init() SFR mismatch!\n{out1}"
-    print("[sim]   PASS: Booted main() -> usb_init() (USBCON=0xC0, USBIE1=0x5F, USBIE2=0x11, EA=1)!")
+    assert "c0 00 00 5f 11 00 01" in norm1, f"usb_init() SFR/EP0CON(OEPRDY=1) mismatch!\n{out1}"
+    print("[sim]   PASS: Booted main() -> usb_init() (USBCON=0xC0, USBIE1=0x5F, USBIE2=0x11, EP0CON=0x01, EA=1)!")
 
     # Test 2: Cold-boot Escape-held hardware failsafe -> 0x7B00 -> 0x7B0A ISP entry
     print("[sim] Test 2: Cold-boot Escape-held hardware recovery -> 0x7B00 -> 0x7B0A ISP entry...")
@@ -426,6 +426,8 @@ def main():
         f"dump xram 0x{tdelay_addr:04x} 0x{tdelay_addr:04x}",
     ]
     # 4. Send CMD08_GPL_WRITE_ZMAP (0xA5): remap Esc (slot 8) -> physical LED Z19 (0x13), then press Esc!
+    custom_g_addr = syms["_g_custom_g"]
+    nvm_dirty_ram = syms["_g_nvm_dirty"]
     t7_cmds += [
         "set memory xram 0x1100 0x21 0x09 0x08 0x03 0x01 0x00 0x21 0x00",
         "set memory sfr 0x92 0x10",
@@ -439,25 +441,71 @@ def main():
         *call_bounded(rgb_key_addr, 8),
         *call_bounded(rgb_ref_addr),
         f"dump xram 0x{zone_g_addr + 19:04x} 0x{zone_g_addr + 19:04x}",
+        # 5. Non-destructive Spotlight (0xA1 flush_flag=2 on Z05) & Exit (flush_flag=3):
+        #    Must light ONLY Z05=255 (Z00=0) WITHOUT altering g_rgb_cfg.mode(7), g_custom_g[5], or g_nvm_dirty!
+        f"set memory iram 0x{nvm_dirty_ram:02x} 0x00",
+        f"set memory xram 0x{custom_g_addr + 5:04x} 0x42",
+        "set memory xram 0x1100 0x21 0x09 0x08 0x03 0x01 0x00 0x21 0x00",
+        "set memory sfr 0x92 0x10",
+        *call_bounded(0x003B),
+        "set memory xram 0x1100 0x08 0xa1 0x05 0xff 0xff 0xff 0x02",
+        "set memory sfr 0x9e 0x07",
+        "set memory sfr 0x93 0x10",
+        *call_bounded(0x003B),
+        "set memory sfr 0x93 0x01",
+        *call_bounded(0x003B),
+        *call_bounded(rgb_ref_addr),
+        f"dump xram 0x{zone_g_addr + 5:04x} 0x{zone_g_addr + 5:04x}",
+        f"dump xram 0x{zone_g_addr + 0:04x} 0x{zone_g_addr + 0:04x}",
+        f"dump xram 0x{custom_g_addr + 5:04x} 0x{custom_g_addr + 5:04x}",
+        f"dump iram 0x{nvm_dirty_ram:02x} 0x{nvm_dirty_ram:02x}",
+        # Exit spotlight (flush_flag=3) -> Heatmap immediately resumes!
+        "set memory xram 0x1100 0x21 0x09 0x08 0x03 0x01 0x00 0x21 0x00",
+        "set memory sfr 0x92 0x10",
+        *call_bounded(0x003B),
+        "set memory xram 0x1100 0x08 0xa1 0x00 0x00 0x00 0x00 0x03",
+        "set memory sfr 0x9e 0x07",
+        "set memory sfr 0x93 0x10",
+        *call_bounded(0x003B),
+        "set memory sfr 0x93 0x01",
+        *call_bounded(0x003B),
+        *call_bounded(rgb_ref_addr),
+        f"dump xram 0x{zone_g_addr + 5:04x} 0x{zone_g_addr + 5:04x}",
+        f"dump xram 0x{zone_g_addr + 0:04x} 0x{zone_g_addr + 0:04x}",
+        # 6. Solo USBIF1_OVER (0x40) interrupt regression check (must clear USBIF1 to 0x00 and keep EP0CON OEPRDY=1!)
+        "set memory sfr 0x92 0x40",
+        *call_bounded(0x003B),
+        "dump sfr 0x92 0x92",
+        "dump sfr 0x97 0x97",
     ]
     out7 = run_ucsim(ucsim, jtag_hex_path, t7_cmds)
-    zg0  = [int(x, 16) for x in re.findall(rf"0x0*{zone_g_addr + 0:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\.", out7)]
-    zg5  = [int(x, 16) for x in re.findall(rf"0x0*{zone_g_addr + 5:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\.", out7)]
-    zg14 = [int(x, 16) for x in re.findall(rf"0x0*{zone_g_addr + 14:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\.", out7)]
-    zg19 = [int(x, 16) for x in re.findall(rf"0x0*{zone_g_addr + 19:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\.", out7)]
+    uif1_after = [int(x, 16) for x in re.findall(r"0x92\s{8,}([0-9a-fA-F]{2})\s+\S", out7)]
+    ep0c_after = [int(x, 16) for x in re.findall(r"0x97\s{8,}([0-9a-fA-F]{2})\s+\S", out7)]
+    assert uif1_after and uif1_after[-1] == 0x00, f"Solo USBIF1_OVER (0x40) was NOT cleared by usb_isr ({uif1_after})!\n{out7}"
+    assert ep0c_after and (ep0c_after[-1] & 0x0B) == 0x01, f"EP0CON after STATUS_IN ACK expected OEPRDY=1 & no STALL, got {ep0c_after}!\n{out7}"
+    zg0  = [int(x, 16) for x in re.findall(rf"0x0*{zone_g_addr + 0:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\S", out7)]
+    zg5  = [int(x, 16) for x in re.findall(rf"0x0*{zone_g_addr + 5:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\S", out7)]
+    zg14 = [int(x, 16) for x in re.findall(rf"0x0*{zone_g_addr + 14:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\S", out7)]
+    zg19 = [int(x, 16) for x in re.findall(rf"0x0*{zone_g_addr + 19:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\S", out7)]
+    cg5  = [int(x, 16) for x in re.findall(rf"0x0*{custom_g_addr + 5:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\S", out7)]
+    nd7  = [int(x, 16) for x in re.findall(rf"0x0*{nvm_dirty_ram:02x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\S", out7)]
     m_s11 = re.search(rf"0x0*{slot11_addr:04x}\s+([0-9a-fA-F]{{2}})\s+([0-9a-fA-F]{{2}})\s+([0-9a-fA-F]{{2}})\s+([0-9a-fA-F]{{2}})", out7)
-    m_td  = [int(x, 16) for x in re.findall(rf"0x0*{tdelay_addr:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\.", out7)]
+    m_td  = [int(x, 16) for x in re.findall(rf"0x0*{tdelay_addr:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\S", out7)]
 
-    assert zg0 and zg0[-1] > 100 and zg14 and zg14[-1] > 100 and zg5 == [4] and zg19 and zg19[-1] > 100, \
-        f"Reactive Heatmap mismatch: Z00_G={zg0}, Z05_G={zg5}, Z14_G={zg14}, Z19_G={zg19}\n{out7}"
+    assert zg0 and zg0[0] > 100 and zg0[1] == 0 and zg0[2] > 100, f"Z00 Heatmap/Spotlight sequence mismatch: {zg0}\n{out7}"
+    assert zg5 == [4, 255, 4], f"Z05 cold->spotlight->cold sequence mismatch: {zg5}\n{out7}"
+    assert cg5 and cg5[-1] == 0x42 and nd7 and nd7[-1] == 0, f"Spotlight polluted custom RGB ({cg5}) or g_nvm_dirty ({nd7})!\n{out7}"
+    assert zg14 and zg14[-1] > 100 and zg19 and zg19[-1] > 100, \
+        f"Reactive Heatmap mismatch: Z14_G={zg14}, Z19_G={zg19}\n{out7}"
     assert m_s11 and [int(m_s11.group(i), 16) for i in range(1, 5)] == [0x01, 0x00, 0x0B, 0x06], \
         f"Dual-layer Fn WRITE_KEY mismatch on slot 11: {m_s11.groups() if m_s11 else None}\n{out7}"
     assert m_td == [12], f"SET_TYPER (0xD5) mismatch: expected [12], got {m_td}\n{out7}"
-    print(f"[sim]   PASS: Reactive Heatmap lit Z00 (G={zg0[-1]}), Z14 (G={zg14[-1]}), & remapped Z19 (G={zg19[-1]}) via WRITE_ZMAP (0xA5)!")
+    print(f"[sim]   PASS: Reactive Heatmap lit Z00 (G={zg0[0]}), Z14 (G={zg14[-1]}), & remapped Z19 (G={zg19[-1]}) via WRITE_ZMAP (0xA5)!")
+    print("[sim]   PASS: Non-destructive Spotlight (0xA1 flush=2/3) lit Z05=255 while preserving Custom RGB (0x42), Dirty=0, & Heatmap!")
     print("[sim]   PASS: Dual-layer WRITE_KEY (0xB1, layer=2) stored Fn=LCTRL+C [01 00 0B 06] while preserving Base 'H' (0x0B)!")
     print("[sim]   PASS: SET_TYPER (0xD5) updated g_typer_delay_ms = 12 ms/phase!")
 
-    print("[sim] ALL v2.5.0 PRE-FLASH SIMULATION, CALL-GRAPH, TIMING, DEBOUNCE, SECURITY & v2.5 FEATURE CHECKS PASSED!")
+    print("[sim] ALL v2.5.2 PRE-FLASH SIMULATION, CALL-GRAPH, TIMING, DEBOUNCE, SECURITY & v2.5 FEATURE CHECKS PASSED!")
 
 if __name__ == "__main__":
     main()

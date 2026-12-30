@@ -31,12 +31,12 @@ static __xdata uint8_t s_anim_phase;
 static __data  uint8_t s_need_flush;
 static __xdata uint8_t s_edit_color_idx;
 
-/* Single-zone spotlight preview state (20ms frames) */
-static __xdata uint8_t s_prev_frames;
-static __xdata uint8_t s_prev_zone;
-static __xdata uint8_t s_prev_r;
-static __xdata uint8_t s_prev_g;
-static __xdata uint8_t s_prev_b;
+/* Single-zone / full-board non-destructive spotlight preview state (0xFF = persistent host hold) */
+__xdata uint8_t g_spot_frames;
+__xdata uint8_t g_spot_zone;
+__xdata uint8_t g_spot_r;
+__xdata uint8_t g_spot_g;
+__xdata uint8_t g_spot_b;
 
 /* Full-keyboard banner blink state (Save=Green, WrongPwd=Red, Unlock=Green) */
 static __xdata uint8_t s_ban_frames;
@@ -234,11 +234,11 @@ void rgb_preview_zone_g(uint8_t zone)
     if (zone >= CHIMERA_RGB_ZONES) {
         return;
     }
-    s_prev_zone   = zone;
-    s_prev_r      = g_rgb_r;
-    s_prev_g      = g_rgb_g;
-    s_prev_b      = g_rgb_b;
-    s_prev_frames = 25u;
+    g_spot_zone   = zone;
+    g_spot_r      = g_rgb_r;
+    g_spot_g      = g_rgb_g;
+    g_spot_b      = g_rgb_b;
+    g_spot_frames = 25u;
     g_rgb_dirty   = 1u;
 }
 
@@ -305,15 +305,24 @@ static void rgb_apply_feedback_overlays(void)
         }
         return;
     }
-    if (s_prev_frames > 0u && s_prev_zone < CHIMERA_RGB_ZONES) {
-        for (i = 0u; i < CHIMERA_RGB_ZONES; i++) {
-            g_zone_r[i] >>= 3;
-            g_zone_g[i] >>= 3;
-            g_zone_b[i] >>= 3;
+    if (g_spot_frames > 0u) {
+        if (g_spot_frames == 0xFFu) {
+            clear_all_zones();
+        } else {
+            for (i = 0u; i < CHIMERA_RGB_ZONES; i++) {
+                g_zone_r[i] >>= 3;
+                g_zone_g[i] >>= 3;
+                g_zone_b[i] >>= 3;
+            }
         }
-        g_zone_r[s_prev_zone] = s_prev_r;
-        g_zone_g[s_prev_zone] = s_prev_g;
-        g_zone_b[s_prev_zone] = s_prev_b;
+        g_rgb_r = g_spot_r;
+        g_rgb_g = g_spot_g;
+        g_rgb_b = g_spot_b;
+        if (g_spot_zone == 0xFFu) {
+            fill_zones_from_globals();
+        } else {
+            rgb_set_zone_from_globals(g_spot_zone);
+        }
     }
 }
 
@@ -445,6 +454,7 @@ void rgb_reset_defaults(void)
             *dst++ = *src++;
         }
     }
+    g_spot_frames        = 0u;
     g_rgb_dirty = 1u;
 }
 
@@ -462,14 +472,14 @@ void rgb_load_custom_zones_from_flash(void)
             g_custom_g[i] = *fp++;
             g_custom_b[i] = *fp++;
         }
-        if (flash_p[0xA0] == 0x5Au && flash_p[0xA1] == 0x4Du) {
-            __xdata uint8_t *dst = g_slot_to_zone;
-            fp = flash_p + 0xA2;
-            for (i = 0u; i < CHIMERA_KEYMAP_SLOTS; i++, dst++) {
-                uint8_t v = *fp++;
-                if (v < CHIMERA_RGB_ZONES) {
-                    *dst = v;
-                }
+    }
+    if (flash_p[0xA0] == 0x5Au && flash_p[0xA1] == 0x4Du) {
+        __xdata uint8_t *dst = g_slot_to_zone;
+        fp = flash_p + 0xA2;
+        for (i = 0u; i < CHIMERA_KEYMAP_SLOTS; i++, dst++) {
+            uint8_t v = *fp++;
+            if (v < CHIMERA_RGB_ZONES) {
+                *dst = v;
             }
         }
     }
@@ -479,7 +489,7 @@ void rgb_init(void)
 {
     PIN_WS2812       = 0;
     s_anim_phase     = 0u;
-    s_prev_frames    = 0u;
+    g_spot_frames    = 0u;
     s_ban_frames     = 0u;
     s_ban_total      = 0u;
     s_edit_color_idx = 0u;
@@ -499,8 +509,8 @@ void rgb_prepare_20ms(void)
         s_ban_frames++;
         g_rgb_dirty = 1u;
     }
-    if (s_prev_frames > 0u) {
-        s_prev_frames--;
+    if (g_spot_frames > 0u && g_spot_frames != 0xFFu) {
+        g_spot_frames--;
         g_rgb_dirty = 1u;
     }
     if (g_rgb_cfg.mode == RGB_MODE_WAVE ||
@@ -602,8 +612,20 @@ void rgb_save_custom_zones_to_flash(void)
 
 static void rgb_cfg_changed(void)
 {
+    if (g_spot_frames == 0xFFu) {
+        g_spot_frames = 0u;
+    }
     nvm_mark_dirty(NVM_DIRTY_SETTINGS);
     g_rgb_dirty = 1u;
+}
+
+void rgb_set_mode(uint8_t mode)
+{
+    if (mode != RGB_MODE_OFF) {
+        g_rgb_cfg.muted = 0u;
+    }
+    g_rgb_cfg.mode = mode;
+    rgb_cfg_changed();
 }
 
 static void rgb_step_u8_max4(__xdata uint8_t *p, int8_t dir)
@@ -617,12 +639,11 @@ static void rgb_step_u8_max4(__xdata uint8_t *p, int8_t dir)
 
 void rgb_cycle_mode(void)
 {
-    g_rgb_cfg.muted = 0u;
-    g_rgb_cfg.mode++;
-    if (g_rgb_cfg.mode >= RGB_MODE_COUNT || g_rgb_cfg.mode == RGB_MODE_OFF) {
-        g_rgb_cfg.mode = RGB_MODE_WAVE;
+    uint8_t m = (uint8_t)(g_rgb_cfg.mode + 1u);
+    if (m >= RGB_MODE_COUNT || m == RGB_MODE_OFF) {
+        m = RGB_MODE_WAVE;
     }
-    rgb_cfg_changed();
+    rgb_set_mode(m);
 }
 
 void rgb_cycle_color(void)

@@ -43,6 +43,7 @@ $(CLI_BIN): cli/chimera-km7-ctl.c firmware/protocol.h | $(BUILD_DIR)
 
 check: all
 	$(PYTHON) tools/sim_verify.py $(BUILD_DIR)/firmware.ihx $(OUT_PREF)_jtag_32k.hex $(OUT_PREF)_isp.bin
+	$(PYTHON) tools/webcam_map_leds.py --self-test
 
 flash: check
 	$(SINOWISP) write --force \

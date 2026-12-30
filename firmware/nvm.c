@@ -162,7 +162,7 @@ void nvm_reload_all(void)
     g_status_flags &= (uint8_t)~(STATUS_FLAG_WIN_LOCK | STATUS_FLAG_WASD_SWAP);
     keymap_init();
     keepawake_reset_defaults();
-    security_load_pwd_from_flash();
+    security_init();
     macro_load_from_flash();
     typer_reset_defaults();
     rgb_load_custom_zones_from_flash();

@@ -55,12 +55,12 @@ static void clear_pwd_ram(void)
     g_sec_pwd_len = 0u;
     for (i = 0u; i < SECURITY_PWD_MAX; i++) {
         s_pwd_kc[i] = 0u;
+        s_try_kc[i] = 0u;
     }
 }
 
 void security_reset_defaults(void)
 {
-    uint8_t i;
     g_kbd_locked      = 0u;
     g_sec_lock_req    = 0u;
     g_sec_lock_slot   = SECURITY_SLOT_NONE;
@@ -69,9 +69,6 @@ void security_reset_defaults(void)
     s_try_len         = 0u;
     s_blink_ms        = 0u;
     clear_pwd_ram();
-    for (i = 0u; i < SECURITY_PWD_MAX; i++) {
-        s_try_kc[i] = 0u;
-    }
 }
 
 void security_load_pwd_from_flash(void)
@@ -214,7 +211,7 @@ void security_lock_now(void)
     /* Ensure the active password is committed to Sector 0x36 before persisting locked=1! */
     if (security_is_pwd_flash_diff()) {
         rgb_save_custom_zones_to_flash();
-        g_nvm_dirty &= (uint8_t)~NVM_DIRTY_PASSWORD;
+        g_nvm_dirty &= (uint8_t)~(NVM_DIRTY_PASSWORD | NVM_DIRTY_ZONES);
     }
 
     g_kbd_locked = 1u;

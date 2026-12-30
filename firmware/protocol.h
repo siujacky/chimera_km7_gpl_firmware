@@ -16,7 +16,7 @@
 
 #define CHIMERA_FW_VER_MAJOR        2u
 #define CHIMERA_FW_VER_MINOR        5u
-#define CHIMERA_FW_VER_PATCH        1u
+#define CHIMERA_FW_VER_PATCH        2u
 
 /* Hardware Geometry */
 #define CHIMERA_MATRIX_COLS         21u
@@ -69,7 +69,13 @@
 /* [0x08, 0xA0, mode, brightness(0..4), speed(0..4), r, g, b, color_idx(0..6), save_flag] */
 
 #define CMD08_GPL_SET_ZONE          0xA1u
-/* [0x08, 0xA1, zone(0..23 or 0xFF=all), r, g, b, flush_flag] */
+/* [0x08, 0xA1, zone(0..23 or 0xFF=all), r, g, b, flush_flag]
+ *   flush_flag: 0 = write custom palette RAM
+ *               1 = write custom palette RAM + immediate WS2812B flush
+ *               2 = non-destructive spotlight overlay (preserves mode, custom palette & dirty mask)
+ *               3 = exit spotlight overlay & restore active RGB mode/palette */
+#define SET_ZONE_FLUSH_SPOTLIGHT    2u
+#define SET_ZONE_FLUSH_SPOT_EXIT    3u
 
 #define CMD08_GPL_READ_ZONES        0xA2u
 /* SET_REPORT: [0x08, 0xA2, start_zone(0, 9, 18), custom_palette_only(0=live LEDs, 1=saved/custom palette)]
@@ -164,7 +170,8 @@
  *   [0]=0x08, [1]=0xD1, [2]=locked(0/1), [3]=pwd_len(0..16),
  *   [4]=lock_slot(0..125 or 0xFF), [5]=lock_use_fn(0/1),
  *   [6]=macro_used_count(0..10), [7]=onboard_rec_state,
- *   [8..17]=macro_trigger_kc[0..9], [18..27]=macro_text_len[0..9]
+ *   [8..17]=macro_trigger_kc[0..9], [18..27]=macro_text_len[0..9],
+ *   [28]=typer_delay_ms(1..20)
  */
 
 /* v2.4 10-Slot Fn+Key Text Macro Commands (0xD2..0xD4) */

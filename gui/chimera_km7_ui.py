@@ -55,6 +55,9 @@ CMD08_GPL_WRITE_MACRO   = 0xD3
 CMD08_GPL_PLAY_MACRO    = 0xD4
 CMD08_GPL_SET_TYPER     = 0xD5
 
+SET_ZONE_FLUSH_SPOTLIGHT = 2
+SET_ZONE_FLUSH_SPOT_EXIT = 3
+
 FN_ATTR_DEFAULT         = 0x00
 FN_ATTR_NONE            = 0xFD
 FN_ATTR_CONSUMER        = 0xFE
@@ -146,13 +149,22 @@ def key_label(mod: int, code: int) -> str:
 
 def parse_key_name(name: str):
     u = name.strip().upper()
-    if u in ("LGUI",):
-        u = "LWIN"
-    elif u in ("RGUI",):
-        u = "RWIN"
+    aliases = {
+        "LGUI": "LWIN",
+        "RGUI": "RWIN",
+        "ESCAPE": "ESC",
+        "BSPC": "BACKSPACE",
+        "CAPS": "CAPSLOCK",
+        "MENU": "APP",
+    }
+    u = aliases.get(u, u)
     for kname, m, c in KEY_TABLE:
         if kname == u:
             return m, c
+    if u.startswith("0X"):
+        v = int(u, 16)
+        if 0 <= v <= 0xFF:
+            return 0, v
     raise ValueError(f"Unknown key name '{name}'")
 
 def format_fn_binding(fa: int, fc: int) -> str:
@@ -438,26 +450,47 @@ class ChimeraDevice:
             raise RuntimeError("Chimera KM7 (3402:0301) vendor collection not found on Windows.")
 
     def set_feature(self, payload: bytes):
-        buf = bytearray(payload)
         if sys.platform.startswith("linux"):
+            import errno
             import fcntl
-            ioc = (3 << 30) | (len(buf) << 16) | (ord("H") << 8) | 0x06
-            fcntl.ioctl(self._fd, ioc, buf)
+            ioc = (3 << 30) | (len(payload) << 16) | (ord("H") << 8) | 0x06
+            for attempt in range(3):
+                buf = bytearray(payload)
+                try:
+                    fcntl.ioctl(self._fd, ioc, buf)
+                    return
+                except OSError as exc:
+                    if attempt < 2 and exc.errno in (errno.ETIMEDOUT, errno.EPROTO, errno.EAGAIN, errno.EPIPE):
+                        time.sleep(0.005 * (attempt + 1))
+                        continue
+                    raise
         else:
+            buf = bytearray(payload)
             h = self._win_h05 if (buf[0] == REPORT_ID_ISP and self._win_h05) else self._win_h08
             c_buf = (ctypes.c_ubyte * len(buf)).from_buffer(buf)
             if not ctypes.windll.hid.HidD_SetFeature(h, c_buf, len(buf)):
                 raise OSError("HidD_SetFeature failed")
 
     def get_feature(self, report_id: int, length: int) -> bytes:
-        buf = bytearray(length)
-        buf[0] = report_id
         if sys.platform.startswith("linux"):
+            import errno
             import fcntl
             ioc = (3 << 30) | (length << 16) | (ord("H") << 8) | 0x07
-            fcntl.ioctl(self._fd, ioc, buf)
-            return bytes(buf)
+            for attempt in range(3):
+                buf = bytearray(length)
+                buf[0] = report_id
+                try:
+                    fcntl.ioctl(self._fd, ioc, buf)
+                    return bytes(buf)
+                except OSError as exc:
+                    if attempt < 2 and exc.errno in (errno.ETIMEDOUT, errno.EPROTO, errno.EAGAIN, errno.EPIPE):
+                        time.sleep(0.005 * (attempt + 1))
+                        continue
+                    raise
+            raise RuntimeError("unreachable")
         else:
+            buf = bytearray(length)
+            buf[0] = report_id
             h = self._win_h05 if (report_id == REPORT_ID_ISP and self._win_h05) else self._win_h08
             c_buf = (ctypes.c_ubyte * length).from_buffer(buf)
             if not ctypes.windll.hid.HidD_GetFeature(h, c_buf, length):
@@ -473,7 +506,7 @@ class ChimeraDevice:
             "sig": (rx[1], rx[2]),
             "zones": rx[3],
             "is_gpl": is_gpl,
-            "ver": f"{rx[4]}.{rx[5]}" if is_gpl else "Stock OEM",
+            "ver": f"{rx[4]}.{rx[5]}.{rx[27]}" if is_gpl else "Stock OEM",
             "mode": rx[6] if is_gpl and rx[6] < len(RGB_MODES) else 1,
             "brightness": rx[7] if is_gpl else 4,
             "speed": rx[8] if is_gpl else 2,
@@ -598,10 +631,20 @@ class ChimeraDevice:
         self.set_feature(tx)
 
     def spotlight_zone(self, zone: int, rgb: tuple = (255, 255, 255)):
-        clr = bytearray(LEN_REPORT_08)
-        clr[0], clr[1], clr[2] = REPORT_ID_VENDOR, CMD08_GPL_SET_ZONE, 0xFF
-        self.set_feature(clr)
-        self.set_single_zone(max(0, min(23, int(zone))), rgb)
+        tx = bytearray(LEN_REPORT_08)
+        tx[0] = REPORT_ID_VENDOR
+        tx[1] = CMD08_GPL_SET_ZONE
+        if zone is None or int(zone) < 0:
+            tx[6] = SET_ZONE_FLUSH_SPOT_EXIT
+        else:
+            z = 0xFF if int(zone) == 0xFF else max(0, min(23, int(zone)))
+            tx[2] = z
+            tx[3], tx[4], tx[5] = rgb
+            tx[6] = SET_ZONE_FLUSH_SPOTLIGHT
+        self.set_feature(tx)
+
+    def exit_spotlight(self):
+        self.spotlight_zone(-1)
 
     def read_slot_zones(self) -> list:
         zmap = [0] * 126
@@ -897,27 +940,35 @@ def run_cli(args):
             dev.trigger_keepawake(KA_TRIGGER_TYPE_GUIDE)
             print("Keyboard is typing out Quick Guide (press Esc to cancel).")
         elif args.action == "set":
-            if args.mouse is not None:       ka["mouse_en"] = (args.mouse == "on")
-            if args.boot_demo is not None:   ka["boot_demo"] = (args.boot_demo == "on")
-            if args.mouse_interval:          ka["mouse_interval"] = args.mouse_interval
-            if args.mouse_step:              ka["mouse_step"] = args.mouse_step
-            if args.mouse_zone is not None:  ka["mouse_zone"] = args.mouse_zone
-            if args.mouse_color:             ka["mouse_color"] = parse_hex_color(args.mouse_color)
-            if args.numlock is not None:     ka["numlock_en"] = (args.numlock == "on")
-            if args.numlock_interval:        ka["numlock_interval"] = args.numlock_interval
-            if args.numlock_zone is not None:ka["numlock_zone"] = args.numlock_zone
-            if args.numlock_color:           ka["numlock_color"] = parse_hex_color(args.numlock_color)
-            dev.set_keepawake(ka, save=args.save)
+            ka_touched = any(v is not None for v in (
+                args.mouse, args.boot_demo, args.mouse_interval, args.mouse_step,
+                args.mouse_zone, args.mouse_color, args.numlock,
+                args.numlock_interval, args.numlock_zone, args.numlock_color,
+            ))
+            if ka_touched:
+                if args.mouse is not None:        ka["mouse_en"] = (args.mouse == "on")
+                if args.boot_demo is not None:    ka["boot_demo"] = (args.boot_demo == "on")
+                if args.mouse_interval:           ka["mouse_interval"] = args.mouse_interval
+                if args.mouse_step:               ka["mouse_step"] = args.mouse_step
+                if args.mouse_zone is not None:   ka["mouse_zone"] = args.mouse_zone
+                if args.mouse_color:              ka["mouse_color"] = parse_hex_color(args.mouse_color)
+                if args.numlock is not None:      ka["numlock_en"] = (args.numlock == "on")
+                if args.numlock_interval:         ka["numlock_interval"] = args.numlock_interval
+                if args.numlock_zone is not None: ka["numlock_zone"] = args.numlock_zone
+                if args.numlock_color:            ka["numlock_color"] = parse_hex_color(args.numlock_color)
+                dev.set_keepawake(ka, save=False)
             if args.rgb_mode:
                 c = parse_hex_color(args.rgb_color) if args.rgb_color else info["color"]
                 br = args.brightness if args.brightness is not None else info["brightness"]
                 sp = args.speed if args.speed is not None else info["speed"]
-                dev.set_rgb_mode(RGB_MODES.index(args.rgb_mode), br, sp, c, save=args.save)
+                dev.set_rgb_mode(RGB_MODES.index(args.rgb_mode), br, sp, c, save=False)
             elif args.rgb_color:
                 c = parse_hex_color(args.rgb_color)
                 dev.set_24_zones_stream([c] * 24)
             if args.macro_delay is not None:
-                dev.set_typer_speed(args.macro_delay, save=args.save)
+                dev.set_typer_speed(args.macro_delay, save=False)
+            if args.save:
+                dev.save_flash()
             print("Configuration applied" + (" and saved to EEPROM." if args.save else " (live in RAM; press Fn+S or pass --save to persist)."))
         elif args.action == "save":
             dev.save_flash()
@@ -986,12 +1037,21 @@ def run_cli(args):
                 raise ValueError(f"--macro-delay must be {TYPER_DELAY_MIN_MS}..{TYPER_DELAY_MAX_MS} ms")
             dev.set_typer_speed(dms, save=args.save)
             print(f"Macro & text-streamer speed set to {dms} ms/phase" + (" (saved to EEPROM)." if args.save else "."))
-        elif args.action == "spotlight":
-            z_arg = args.zone if args.zone is not None else args.mouse_zone
-            z = max(0, min(23, int(z_arg if z_arg is not None else 0)))
-            c = parse_hex_color(args.rgb_color) if args.rgb_color else (255, 255, 255)
-            dev.spotlight_zone(z, c)
-            print(f"Spotlit ONLY LED Z{z:02d} (#{c[0]:02X}{c[1]:02X}{c[2]:02X}; other 23 zones OFF).")
+        elif args.action in ("spotlight", "spotlight-off"):
+            if args.action == "spotlight-off" or (args.zone is not None and int(args.zone) < 0):
+                dev.exit_spotlight()
+                print("Exited spotlight overlay and restored active RGB mode & custom palette.")
+            else:
+                z_arg = args.zone if args.zone is not None else args.mouse_zone
+                zv = int(z_arg if z_arg is not None else 0)
+                c = parse_hex_color(args.rgb_color) if args.rgb_color else (255, 255, 255)
+                if zv == 0xFF:
+                    dev.spotlight_zone(0xFF, c)
+                    print(f"Spotlit ALL 24 LEDs (#{c[0]:02X}{c[1]:02X}{c[2]:02X}; non-destructive overlay).")
+                else:
+                    z = max(0, min(23, zv))
+                    dev.spotlight_zone(z, c)
+                    print(f"Spotlit ONLY LED Z{z:02d} (#{c[0]:02X}{c[1]:02X}{c[2]:02X}; other 23 zones OFF, custom palette preserved).")
         elif args.action == "map-key":
             raw_s = (args.km_slot or "").strip()
             if not raw_s:
@@ -1635,9 +1695,11 @@ def launch_web_server(port: int = 8765):
     import json
     import subprocess
     import tempfile
+    import threading
     import webbrowser
     root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     sinowisp_bin = _find_sinowisp(root_dir)
+    isp_lock = threading.Lock()
 
     class BridgeHandler(http.server.SimpleHTTPRequestHandler):
         def __init__(self, *a, **kw):
@@ -1673,11 +1735,7 @@ def launch_web_server(port: int = 8765):
                 self._send_json(403, {"ok": False, "error": "Missing X-Chimera-Bridge header (CSRF blocked)"})
                 return False
             origin = self.headers.get("Origin", "")
-            if origin and not (
-                origin.startswith(f"http://127.0.0.1:{port}") or
-                origin.startswith(f"http://localhost:{port}") or
-                origin == "null"
-            ):
+            if origin and origin not in (f"http://127.0.0.1:{port}", f"http://localhost:{port}"):
                 self._send_json(403, {"ok": False, "error": f"Untrusted Origin '{origin}' blocked"})
                 return False
             return True
@@ -1688,6 +1746,9 @@ def launch_web_server(port: int = 8765):
             if self.path == "/api/isp/backup":
                 if not sinowisp_bin:
                     self._send_json(500, {"ok": False, "error": "sinowisp binary not found in PATH or ../bin/sinowisp"})
+                    return
+                if not isp_lock.acquire(blocking=False):
+                    self._send_json(409, {"ok": False, "error": "Another ISP backup/flash operation is already running"})
                     return
                 with tempfile.NamedTemporaryFile(suffix=".bin", delete=False) as tf:
                     tmp_out = tf.name
@@ -1709,6 +1770,7 @@ def launch_web_server(port: int = 8765):
                     self.end_headers()
                     self.wfile.write(data)
                 finally:
+                    isp_lock.release()
                     if os.path.exists(tmp_out):
                         os.unlink(tmp_out)
                 return
@@ -1734,6 +1796,9 @@ def launch_web_server(port: int = 8765):
                 if any(b != 0 for b in fw[0x6FFB:0x6FFE]):
                     self._send_json(400, {"ok": False, "error": "Bytes 0x6FFB..0x6FFD must be 0x00 in ISP format image"})
                     return
+                if not isp_lock.acquire(blocking=False):
+                    self._send_json(409, {"ok": False, "error": "Another ISP backup/flash operation is already running"})
+                    return
                 with tempfile.NamedTemporaryFile(suffix=".bin", delete=False) as tf:
                     tf.write(fw)
                     tmp_in = tf.name
@@ -1750,6 +1815,7 @@ def launch_web_server(port: int = 8765):
                         return
                     self._send_json(200, {"ok": True, "log": log_txt})
                 finally:
+                    isp_lock.release()
                     if os.path.exists(tmp_in):
                         os.unlink(tmp_in)
                 return
@@ -1788,7 +1854,7 @@ def main():
             "info", "demo", "pulse-mouse", "pulse-numlock", "type-config", "type-guide",
             "set", "save", "reload", "reset",
             "lock-set", "lock-now", "macro-list", "macro-set", "macro-clear", "macro-play", "macro-speed",
-            "keymap-dump", "keymap-set", "keymap-set-fn", "spotlight", "zonemap", "map-key",
+            "keymap-dump", "keymap-set", "keymap-set-fn", "spotlight", "spotlight-off", "zonemap", "map-key",
         ])
         p.add_argument("--zone", type=int)
         p.add_argument("--mouse", choices=["on", "off"])
@@ -1830,7 +1896,11 @@ def main():
         if has_tk:
             launch_tkinter_gui()
         else:
-            launch_gtk4_gui()
+            try:
+                launch_gtk4_gui()
+            except ImportError:
+                print("Note: Neither tkinter nor PyGObject (GTK 4) is installed; launching local WebHID Studio instead...")
+                launch_web_server()
     except KeyboardInterrupt:
         pass
 

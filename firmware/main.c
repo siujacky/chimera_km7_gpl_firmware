@@ -527,10 +527,7 @@ static uint8_t handle_fn_shortcut(uint8_t kc)
 {
     uint8_t i, act = 0u;
     if (kc >= 0x1Eu && kc <= 0x24u) { /* Fn + 1..7: Wave..Custom, Ripple, Heatmap */
-        g_rgb_cfg.muted = 0u;
-        g_rgb_cfg.mode  = (uint8_t)(kc - 0x1Du);
-        nvm_mark_dirty(NVM_DIRTY_SETTINGS);
-        rgb_mark_dirty();
+        rgb_set_mode((uint8_t)(kc - 0x1Du));
         return 1u;
     }
     for (i = 0u; i < (uint8_t)(sizeof(k_fn_act_tbl) / 2u); i++) {
@@ -545,7 +542,7 @@ static uint8_t handle_fn_shortcut(uint8_t kc)
     switch (act) {
     case  1u: typer_step_speed(-1); break;
     case  2u: typer_step_speed(1);  break;
-    case  3u: g_rgb_cfg.mode = RGB_MODE_OFF; nvm_mark_dirty(NVM_DIRTY_SETTINGS); rgb_mark_dirty(); break;
+    case  3u: rgb_set_mode(RGB_MODE_OFF); break;
     case  4u: g_status_flags ^= STATUS_FLAG_WASD_SWAP; nvm_mark_dirty(NVM_DIRTY_SETTINGS); break;
     case  5u: typer_start_config(); suppress_currently_held_keys(); break;
     case  6u: typer_start_guide();  suppress_currently_held_keys(); break;
@@ -902,25 +899,29 @@ void main(void)
             g_usb_flash_op = 0u;
             if (op == 1u) {
                 nvm_save_all();
-            } else if (op == 2u || op == 3u) {
+            } else if (op <= 4u) {
                 typer_abort();
-                keymap_reset_defaults();
-                keepawake_reset_defaults();
-                security_reset_defaults();
-                macro_reset_defaults();
-                typer_reset_defaults();
-                rgb_reset_defaults();
-                g_status_flags = 0u;
-                keepawake_on_cfg_updated();
-                nvm_mark_dirty((uint8_t)(NVM_DIRTY_SETTINGS | NVM_DIRTY_ZONES |
-                                         NVM_DIRTY_KEYMAP | NVM_DIRTY_MACROS | NVM_DIRTY_PASSWORD));
-                rgb_banner(RGB_BAN(RGB_BAN_AMBER, 2u));
-                if (op == 3u) {
-                    nvm_save_all();
+                usb_release_all_hid();
+                suppress_currently_held_keys();
+                matrix_clear_prev_reports();
+                if (op == 4u) {
+                    nvm_reload_all();
+                } else {
+                    keymap_reset_defaults();
+                    keepawake_reset_defaults();
+                    security_reset_defaults();
+                    macro_reset_defaults();
+                    typer_reset_defaults();
+                    rgb_reset_defaults();
+                    g_status_flags = 0u;
+                    keepawake_on_cfg_updated();
+                    nvm_mark_dirty((uint8_t)(NVM_DIRTY_SETTINGS | NVM_DIRTY_ZONES |
+                                             NVM_DIRTY_KEYMAP | NVM_DIRTY_MACROS | NVM_DIRTY_PASSWORD));
+                    rgb_banner(RGB_BAN(RGB_BAN_AMBER, 2u));
+                    if (op == 3u) {
+                        nvm_save_all();
+                    }
                 }
-            } else if (op == 4u) {
-                typer_abort();
-                nvm_reload_all();
             }
         }
 

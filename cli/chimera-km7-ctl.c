@@ -349,15 +349,37 @@ static int hid_set_feature(int fd, const uint8_t *buf, size_t len)
     if (len > sizeof(tmp)) {
         return -EINVAL;
     }
-    memcpy(tmp, buf, len);
-    return ioctl(fd, HIDIOCSFEATURE(len), tmp);
+    for (int attempt = 0; attempt < 3; attempt++) {
+        memcpy(tmp, buf, len);
+        int rc = ioctl(fd, HIDIOCSFEATURE(len), tmp);
+        if (rc >= 0) {
+            return rc;
+        }
+        if (attempt < 2 && (errno == ETIMEDOUT || errno == EPROTO || errno == EAGAIN || errno == EPIPE)) {
+            usleep(4000u * (unsigned)(attempt + 1));
+            continue;
+        }
+        return rc;
+    }
+    return -1;
 }
 
 static int hid_get_feature(int fd, uint8_t report_id, uint8_t *buf, size_t len)
 {
-    memset(buf, 0, len);
-    buf[0] = report_id;
-    return ioctl(fd, HIDIOCGFEATURE(len), buf);
+    for (int attempt = 0; attempt < 3; attempt++) {
+        memset(buf, 0, len);
+        buf[0] = report_id;
+        int rc = ioctl(fd, HIDIOCGFEATURE(len), buf);
+        if (rc >= 0) {
+            return rc;
+        }
+        if (attempt < 2 && (errno == ETIMEDOUT || errno == EPROTO || errno == EAGAIN || errno == EPIPE)) {
+            usleep(4000u * (unsigned)(attempt + 1));
+            continue;
+        }
+        return rc;
+    }
+    return -1;
 }
 
 /* Send 24 zones using the 3-packet 0x08 0xF8 stream (works on BOTH stock & GPLv3 firmware!) */
@@ -406,7 +428,7 @@ static int cmd_info(int fd, const char *devpath)
     printf("USB Name    : %s (VID:PID %04x:%04x)\n", raw_name, CHIMERA_VID, CHIMERA_PID);
     printf("Signature   : %02X %02X | RGB Zones: %u\n", rx[1], rx[2], rx[3]);
     if (is_gpl) {
-        printf("Firmware    : Chimera KM7 Open-Source GPLv3 v%u.%u (True-1000 Hz Eager Debounce)\n", rx[4], rx[5]);
+        printf("Firmware    : Chimera KM7 Open-Source GPLv3 v%u.%u.%u (True-1000 Hz Eager Debounce)\n", rx[4], rx[5], rx[27]);
         printf("RGB Mode    : %s (%u) | Brightness: %u/4 | Speed: %u/4\n",
                mode_to_str(rx[6]), rx[6], rx[7], rx[8]);
         printf("Static RGB  : #%02X%02X%02X (preset %u)%s\n",
@@ -654,19 +676,27 @@ static int cmd_macro_list(int fd)
     return 0;
 }
 
-static int resolve_mutable_slot(int fd, const char *arg)
+static int resolve_any_slot(int fd, const char *arg)
 {
-    int slot = -1;
+    if (!arg || !*arg) return -1;
+    if (!strcasecmp(arg, "FN")) {
+        return (int)CHIMERA_SLOT_FN;
+    }
     char *end = NULL;
     long sv = strtol(arg, &end, 10);
     if (end && *end == '\0' && sv >= 0 && sv < (long)CHIMERA_KEYMAP_SLOTS) {
-        slot = (int)sv;
-    } else {
-        uint8_t fmod = 0, fcode = 0;
-        if (parse_key_spec(arg, &fmod, &fcode)) {
-            slot = find_slot_by_key(fd, fmod, fcode);
-        }
+        return (int)sv;
     }
+    uint8_t fmod = 0, fcode = 0;
+    if (parse_key_spec(arg, &fmod, &fcode)) {
+        return find_slot_by_key(fd, fmod, fcode);
+    }
+    return -1;
+}
+
+static int resolve_mutable_slot(int fd, const char *arg)
+{
+    int slot = resolve_any_slot(fd, arg);
     return (slot >= 0 && slot != (int)CHIMERA_SLOT_FN) ? slot : -1;
 }
 
@@ -731,13 +761,13 @@ static int cmd_rgb_zonemap(int fd)
 static void print_usage(const char *prog)
 {
     printf(
-        "chimera-km7-ctl v2.5.1 (GPLv3) — Linux Control CLI for iBUYPOWER Chimera KM7 (3402:0301)\n\n"
+        "chimera-km7-ctl v2.5.2 (GPLv3) — Linux Control CLI for iBUYPOWER Chimera KM7 (3402:0301)\n\n"
         "Usage:\n"
         "  %s info\n"
         "  %s rgb mode <off|wave|static|breathe|spectrum|custom|ripple|heatmap> [--brightness 0..4] [--speed 0..4] [--color RRGGBB] [--save]\n"
         "  %s rgb color <RRGGBB>\n"
         "  %s rgb zone <0..23|all> <RRGGBB>\n"
-        "  %s rgb spotlight <0..23> [RRGGBB]   (Light ONLY 1 physical LED zone so you can see where it sits under keys)\n"
+        "  %s rgb spotlight <0..23|all|off> [RRGGBB] (Non-destructive 1-LED spotlight overlay; 'off' restores active RGB mode)\n"
         "  %s rgb zonemap                      (Show which keys are mapped to each physical LED zone Z00..Z23)\n"
         "  %s rgb map-key <SLOT|KEY> <0..23> [--save]\n"
         "  %s rgb gradient <RRGGBB_start> <RRGGBB_end>\n"
@@ -777,7 +807,7 @@ int main(int argc, char **argv)
         return 0;
     }
     if (!strcmp(argv[1], "-V") || !strcmp(argv[1], "--version")) {
-        printf("chimera-km7-ctl 2.5.1 (GNU GPLv3+)\n");
+        printf("chimera-km7-ctl 2.5.2 (GNU GPLv3+)\n");
         return 0;
     }
 
@@ -837,29 +867,46 @@ int main(int argc, char **argv)
         } else if (!strcmp(argv[2], "zonemap")) {
             rc = cmd_rgb_zonemap(fd);
         } else if (!strcmp(argv[2], "spotlight") && argc >= 4) {
-            int zv = -1;
-            if (!parse_int_range(argv[3], 0, (int)CHIMERA_RGB_ZONES - 1, &zv)) {
-                fprintf(stderr, "Spotlight zone index must be 0..23.\n");
-                close(fd);
-                return 1;
-            }
-            uint8_t r = 255u, g = 255u, b = 255u;
-            if (argc >= 5 && !parse_hex_rgb(argv[4], &r, &g, &b)) {
-                fprintf(stderr, "Invalid hex color '%s' (expected RRGGBB).\n", argv[4]);
-                close(fd);
-                return 1;
-            }
-            uint8_t clr[REPORT_VENDOR_TOTAL_LEN] = { REPORT_ID_VENDOR, CMD08_GPL_SET_ZONE, 0xFFu, 0u, 0u, 0u, 0u };
-            uint8_t lit[REPORT_VENDOR_TOTAL_LEN] = { REPORT_ID_VENDOR, CMD08_GPL_SET_ZONE, (uint8_t)zv, r, g, b, 1u };
-            if (hid_set_feature(fd, clr, sizeof(clr)) < 0 || hid_set_feature(fd, lit, sizeof(lit)) < 0) {
-                perror("HIDIOCSFEATURE");
-                rc = 1;
+            if (!strcasecmp(argv[3], "off") || !strcasecmp(argv[3], "exit")) {
+                uint8_t ex[REPORT_VENDOR_TOTAL_LEN] = {
+                    REPORT_ID_VENDOR, CMD08_GPL_SET_ZONE, 0u, 0u, 0u, 0u, SET_ZONE_FLUSH_SPOT_EXIT
+                };
+                if (hid_set_feature(fd, ex, sizeof(ex)) < 0) {
+                    perror("HIDIOCSFEATURE");
+                    rc = 1;
+                } else {
+                    printf("Exited spotlight overlay and restored active RGB mode & custom palette.\n");
+                }
             } else {
-                printf("Spotlit ONLY physical LED Z%02d (#%02X%02X%02X; other 23 LEDs OFF). Look at your keyboard to see which keys surround Z%02d!\n",
-                       zv, r, g, b, zv);
+                int zv = -1;
+                if (!strcasecmp(argv[3], "all")) {
+                    zv = 0xFF;
+                } else if (!parse_int_range(argv[3], 0, (int)CHIMERA_RGB_ZONES - 1, &zv)) {
+                    fprintf(stderr, "Spotlight target must be 0..23, 'all', or 'off'.\n");
+                    close(fd);
+                    return 1;
+                }
+                uint8_t r = 255u, g = 255u, b = 255u;
+                if (argc >= 5 && !parse_hex_rgb(argv[4], &r, &g, &b)) {
+                    fprintf(stderr, "Invalid hex color '%s' (expected RRGGBB).\n", argv[4]);
+                    close(fd);
+                    return 1;
+                }
+                uint8_t lit[REPORT_VENDOR_TOTAL_LEN] = {
+                    REPORT_ID_VENDOR, CMD08_GPL_SET_ZONE, (uint8_t)zv, r, g, b, SET_ZONE_FLUSH_SPOTLIGHT
+                };
+                if (hid_set_feature(fd, lit, sizeof(lit)) < 0) {
+                    perror("HIDIOCSFEATURE");
+                    rc = 1;
+                } else if (zv == 0xFF) {
+                    printf("Spotlit ALL 24 LEDs (#%02X%02X%02X; non-destructive overlay — run 'rgb spotlight off' to exit).\n", r, g, b);
+                } else {
+                    printf("Spotlit ONLY physical LED Z%02d (#%02X%02X%02X; other 23 LEDs OFF, custom palette preserved — run 'rgb spotlight off' to exit).\n",
+                           zv, r, g, b);
+                }
             }
         } else if (!strcmp(argv[2], "map-key") && argc >= 5) {
-            int slot = resolve_mutable_slot(fd, argv[3]);
+            int slot = resolve_any_slot(fd, argv[3]);
             int zv   = -1;
             if (slot < 0) {
                 fprintf(stderr, "Error: Could not resolve matrix slot/key '%s'.\n", argv[3]);

@@ -1,0 +1,54 @@
+name: CI Build, Static ISR Audit & uCsim Verification
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Build Firmware (SDCC), C CLI, uCsim Suite & WebHID/Webcam Self-Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install SDCC, uCsim 8051 simulator, and GCC
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends sdcc sdcc-ucsim gcc libc6-dev make python3
+
+      - name: Clean-room firmware + CLI build & uCsim 8051 hardware simulation
+        run: |
+          make clean
+          make -j"$(nproc)" all STOCK_BL=-
+          make check STOCK_BL=-
+
+      - name: Verify Python tooling syntax, Webcam Mapper self-test & embedded WebHID JS/SHA-256
+        run: |
+          python3 -m py_compile gui/chimera_km7_ui.py tools/*.py
+          python3 tools/webcam_map_leds.py --self-test
+          python3 - <<'PY'
+          import base64, hashlib, pathlib, re, subprocess, tempfile
+          fw = pathlib.Path("build/chimera_km7_gpl_isp.bin").read_bytes()
+          assert len(fw) == 28672, f"Unexpected firmware size: {len(fw)}"
+          for p in ("readme.html", "releases/chimera_km7_webhid_studio.html"):
+              html = pathlib.Path(p).read_text(encoding="utf-8")
+              scripts = re.findall(r"<script[^>]*>(.*?)</script>", html, re.S)
+              assert scripts, f"No <script> block in {p}"
+              with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as tf:
+                  tf.write("\n;\n".join(scripts))
+                  js_path = tf.name
+              subprocess.run(["node", "--check", js_path], check=True)
+              pathlib.Path(js_path).unlink()
+              m_sha = re.search(r'const EMBEDDED_FW_SHA256 = "([0-9a-f]{64})";', html)
+              assert m_sha and m_sha.group(1) == hashlib.sha256(fw).hexdigest(), f"SHA-256 mismatch in {p}"
+              b64 = "".join(re.findall(r'"([A-Za-z0-9+/=]+)"', html.split("const EMBEDDED_FW_B64 = [")[1].split("].join")[0]))
+              assert base64.b64decode(b64) == fw, f"Base64 mismatch in {p}"
+          print("[ok] All Python tools, Webcam self-test, JS syntax & embedded 28 KiB SHA-256 verified!")
+          PY

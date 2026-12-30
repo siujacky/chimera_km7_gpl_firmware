@@ -64,7 +64,7 @@ static const __code uint8_t k_ascii_hid[95] = {
 
 /* Complete Quick Guide in Code Flash ROM (every v2.5.0 shortcut + Esc ISP recovery) */
 static const __code char k_quick_guide[] =
-    "=== KM7 GPLv3 v2.5.1 (1000Hz) ===\n"
+    "=== KM7 GPLv3 v2.5.2 (1000Hz) ===\n"
     "https://github.com/siujacky/chimera_km7_gpl_firmware\n"
     "[NVM] Fn+S:Save Fn+R:Reload Fn+Esc:Defaults\n"
     "[LOCK] Fn+Del/Key:Lock Fn+=:Pwd Fn+-:Key Esc@Boot:ISP\n"
@@ -186,7 +186,7 @@ static void format_live_config(void)
     uint8_t s;
     s_buf_len = 0u;
 
-    buf_puts_rom("=== KM7 GPLv3 v2.5.0 (1000Hz) ===\n[NVM] ");
+    buf_puts_rom("=== KM7 GPLv3 v2.5.2 (1000Hz) ===\n[NVM] ");
     buf_puts_rom(g_nvm_dirty ? "UNSAVED(Fn+S)" : (g_nvm_save_gen ? "SAVED" : "DEFAULT"));
     buf_kv_u16(" Gen=", g_nvm_save_gen);
     if (g_nvm_active_slot != 0xFFu) {
