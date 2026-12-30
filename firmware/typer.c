@@ -22,6 +22,8 @@
 
 #define TYPER_CFG_BUF_SIZE  512u
 
+__xdata uint8_t g_typer_delay_ms;
+
 static __data  uint8_t  s_state;
 static __xdata uint8_t  s_from_xdata;
 static const __code  uint8_t * __xdata s_rom_ptr;
@@ -60,19 +62,18 @@ static const __code uint8_t k_ascii_hid[95] = {
     AL|0x1Bu,   AL|0x1Cu,   AL|0x1Du,   SH|0x2Fu,   SH|0x31u,   SH|0x30u,   SH|0x35u
 };
 
-/* Complete Quick Guide in Code Flash ROM (every v2.4.1 shortcut + Esc ISP recovery) */
+/* Complete Quick Guide in Code Flash ROM (every v2.5.0 shortcut + Esc ISP recovery) */
 static const __code char k_quick_guide[] =
-    "=== CHIMERA KM7 GPLv3 QUICK GUIDE (v2.4.1 | 1000Hz) ===\n"
+    "=== KM7 GPLv3 GUIDE (v2.5.0 | 1000Hz) ===\n"
     "[REPO] https://github.com/siujacky/chimera_km7_gpl_firmware\n"
-    "[EEPROM] Fn+S:Save(Grn) | Fn+R:Reload(Cyan) | Fn+Esc:RAM Reset\n"
-    "[LOCK] Fn+Del/LockKey:Lock (3 LEDs flash; Pwd+Enter: Grn=OK, Red=Err)\n"
-    "[LOCK SET] Fn+=:SetPwd+Enter | Fn+-:SetLockKey | Esc on USB plug:ISP Wipe\n"
-    "[MACROS 10x96B] Fn+Tab->Key->Text->Fn+Tab:Rec(0B=Clr) | Fn+Key:Play\n"
-    "[REPORTS] Fn+P/PrtSc:Type Config | Fn+H/G:Quick Guide (Esc cancels)\n"
-    "[MOUSE KA] Fn+M:On/Off Fn+B:BootDemo Fn+D:Demo Fn+Up/Dn:Px Fn+[/]:Sec Fn+,/.//:LED\n"
-    "[NUMLOCK KA] Fn+N:On/Off Fn+T:Test Fn+;/':Sec Fn+K/L/O:LED\n"
-    "[RGB] Fn+ScrLk/1..5/0:Mode Fn+Ins:Col Fn+PgUp/Dn:Bri Fn+Z/X/C:Zone\n"
-    "[SYS] Fn+Win:WinLock | Fn+W:WASD | Fn+Bksp+Esc:ISP(0603:1020)\n";
+    "[NVM] Fn+S:Save(Grn) Fn+R:Reload(Cyan) Fn+Esc:Defaults\n"
+    "[LOCK] Fn+Del/Key:Lock Fn+=:Pwd Fn+-:Key Esc@Boot:ISP Wipe\n"
+    "[MACRO] Fn+Tab->Key->Txt->Fn+Tab:Rec Fn+Key:Play Fn+8/9:1..20ms\n"
+    "[INFO] Fn+P/PrtSc:Config Fn+H/G:Guide (Esc:Stop)\n"
+    "[MOUSE] Fn+M:On Fn+B:Boot Fn+D:Demo Fn+Up/Dn:Px Fn+[/]:Sec Fn+,/.//:LED\n"
+    "[NUMLK] Fn+N:On Fn+T:Test Fn+;/':Sec Fn+K/L/O:LED\n"
+    "[RGB] Fn+ScrLk/1..7/0:Wave..Cust,Ripple,Heat,Off Fn+Ins/PgUp/Dn/Z/X/C\n"
+    "[SYS] Fn+Win:WinLk Fn+W:WASD Fn-Layer Fn+Bksp+Esc:ISP(0603:1020)\n";
 
 static uint8_t send_typer_key(uint8_t mod, uint8_t kc)
 {
@@ -139,22 +140,6 @@ static void buf_puts_rom(const __code char *s)
     }
 }
 
-static void buf_put_onoff(uint8_t v)
-{
-    buf_puts_rom(v ? "ON" : "OFF");
-}
-
-static void buf_put_u8(uint8_t v)
-{
-    uint8_t d = 0u, started = 0u;
-    while (v >= 100u) { v = (uint8_t)(v - 100u); d++; }
-    if (d) { buf_putc((char)('0' + d)); started = 1u; }
-    d = 0u;
-    while (v >= 10u)  { v = (uint8_t)(v - 10u);  d++; }
-    if (d || started) { buf_putc((char)('0' + d)); }
-    buf_putc((char)('0' + v));
-}
-
 static void buf_put_u16(uint16_t v)
 {
     static const __code uint16_t k_p10[4] = { 10000u, 1000u, 100u, 10u };
@@ -181,120 +166,123 @@ static void buf_put_hex8(uint8_t v)
     buf_putc(hex[v & 0x0Fu]);
 }
 
-static void buf_put_rgb_hex(uint8_t r, uint8_t g, uint8_t b)
+static void buf_kv_onoff(const __code char *k, uint8_t v)
 {
-    buf_putc('#');
-    buf_put_hex8(r);
-    buf_put_hex8(g);
-    buf_put_hex8(b);
+    buf_puts_rom(k);
+    buf_puts_rom(v ? "ON" : "OFF");
 }
 
-static void buf_sep(void)
+static void buf_kv_u16(const __code char *k, uint16_t v)
 {
-    buf_puts_rom(" | ");
+    buf_puts_rom(k);
+    buf_put_u16(v);
 }
 
 static void format_live_config(void)
 {
-    static const __code char * const __code k_modes[6] = {
-        "off", "wave", "static", "breathe", "spectrum", "custom"
-    };
-    uint8_t macros, s;
+    static const __code char k_modes_flat[] =
+        "off\0\0\0\0\0wave\0\0\0\0static\0\0breathe\0spectrumcustom\0\0ripple\0\0heatmap";
+    uint8_t m = (g_rgb_cfg.mode < RGB_MODE_COUNT) ? g_rgb_cfg.mode : 5u;
+    uint8_t s;
     s_buf_len = 0u;
 
-    buf_puts_rom("=== KM7 GPLv3 CONFIG (v2.4.1 | 1000Hz) ===\n[EEPROM] ");
+    buf_puts_rom("=== KM7 GPLv3 v2.5.0 (1000Hz) ===\n[NVM] ");
     buf_puts_rom(g_nvm_dirty ? "UNSAVED(Fn+S)" : (g_nvm_save_gen ? "SAVED" : "DEFAULT"));
-    buf_puts_rom(" | Saves=");
-    buf_put_u8(g_nvm_save_gen);
-    buf_puts_rom(" | Slot=");
-    if (g_nvm_active_slot == 0xFFu) {
-        buf_puts_rom("none\n[RGB] Mode=");
-    } else {
-        buf_put_u8(g_nvm_active_slot);
-        buf_puts_rom("/31\n[RGB] Mode=");
+    buf_kv_u16(" Gen=", g_nvm_save_gen);
+    if (g_nvm_active_slot != 0xFFu) {
+        buf_kv_u16(" Slot=", g_nvm_active_slot);
     }
-    buf_puts_rom(k_modes[(g_rgb_cfg.mode < 6u) ? g_rgb_cfg.mode : 5u]);
-    buf_puts_rom(" | Br=");
-    buf_putc((char)('0' + g_rgb_cfg.brightness));
-    buf_puts_rom("/4 | Spd=");
-    buf_putc((char)('0' + g_rgb_cfg.speed));
-    buf_puts_rom("/4 | ");
-    buf_put_rgb_hex(g_rgb_cfg.static_r, g_rgb_cfg.static_g, g_rgb_cfg.static_b);
-    buf_puts_rom(" | Mute=");
-    buf_put_onoff(g_rgb_cfg.muted);
 
-    buf_puts_rom("\n[SECURITY] Pwd=");
-    if (g_sec_pwd_len > 0u) {
-        buf_put_u8(g_sec_pwd_len);
-        buf_puts_rom("keys");
-    } else {
-        buf_puts_rom("NONE");
-    }
-    buf_puts_rom(" | Lock=");
+    buf_puts_rom("\n[RGB] ");
+    buf_puts_rom(&k_modes_flat[(uint8_t)(m << 3)]);
+    buf_kv_u16(" Br=", g_rgb_cfg.brightness);
+    buf_kv_u16(" Spd=", g_rgb_cfg.speed);
+    buf_puts_rom(" #");
+    buf_put_hex8(g_rgb_cfg.static_r);
+    buf_put_hex8(g_rgb_cfg.static_g);
+    buf_put_hex8(g_rgb_cfg.static_b);
+    buf_kv_onoff(" Mute=", g_rgb_cfg.muted);
+
+    buf_kv_u16("\n[LOCK] Pwd=", g_sec_pwd_len);
+    buf_puts_rom(" Key=");
     if (g_sec_lock_slot == SECURITY_SLOT_NONE) {
         buf_puts_rom("Fn+Del");
     } else {
-        if (g_sec_lock_use_fn) {
-            buf_puts_rom("Fn+");
-        }
-        buf_putc('S');
-        buf_put_u8(g_sec_lock_slot);
+        if (g_sec_lock_use_fn) { buf_puts_rom("Fn+"); }
+        buf_kv_u16("S", g_sec_lock_slot);
     }
-    buf_puts_rom(" | WinLk=");
-    buf_put_onoff((uint8_t)(g_status_flags & STATUS_FLAG_WIN_LOCK));
-    buf_puts_rom(" | WASD=");
-    buf_put_onoff((uint8_t)(g_status_flags & STATUS_FLAG_WASD_SWAP));
+    buf_kv_onoff(" WinLk=", (uint8_t)(g_status_flags & STATUS_FLAG_WIN_LOCK));
+    buf_kv_onoff(" WASD=", (uint8_t)(g_status_flags & STATUS_FLAG_WASD_SWAP));
 
-    macros = g_macro_used_count;
-    buf_puts_rom("\n[MACROS] ");
-    buf_put_u8(macros);
-    buf_puts_rom("/10");
-    if (macros > 0u) {
+    buf_kv_u16("\n[MACRO] ", g_macro_used_count);
+    buf_kv_u16("/10 Spd=", g_typer_delay_ms);
+    buf_puts_rom("ms");
+    if (g_macro_used_count > 0u) {
         const __xdata macro_slot_t *ms = g_macros;
         for (s = 1u; s <= MACRO_SLOTS; s++, ms++) {
             if (ms->trigger_kc != 0u && ms->len > 0u) {
-                buf_puts_rom(" M");
-                buf_put_u8(s);
+                buf_kv_u16(" M", s);
                 buf_putc(':');
                 buf_put_hex8(ms->trigger_kc);
-                buf_putc('[');
-                buf_put_u8(ms->len);
-                buf_putc(']');
             }
         }
     }
 
-    buf_puts_rom("\n[MOUSE] ");
-    buf_put_onoff((uint8_t)(g_ka_cfg.flags & KA_FLAG_MOUSE_EN));
-    buf_puts_rom(" Boot=");
-    buf_put_onoff((uint8_t)(g_ka_cfg.flags & KA_FLAG_BOOT_DEMO));
-    buf_sep();
-    buf_put_u16(g_ka_cfg.mouse_interval_sec);
-    buf_putc('s');
-    buf_sep();
-    buf_put_u16(g_ka_cfg.mouse_step_px);
-    buf_puts_rom("px Z");
-    buf_put_u8(g_ka_cfg.mouse_led_zone);
-    buf_puts_rom(" | [NUMLOCK] ");
-    buf_put_onoff((uint8_t)(g_ka_cfg.flags & KA_FLAG_NUMLOCK_EN));
-    buf_sep();
-    buf_put_u16(g_ka_cfg.numlock_interval_sec);
-    buf_puts_rom("s Z");
-    buf_put_u8(g_ka_cfg.numlock_led_zone);
-
-    buf_puts_rom("\n[KEYMAP] Custom=");
-    buf_put_u8(keymap_count_custom_slots());
+    buf_kv_onoff("\n[MOUSE] ", (uint8_t)(g_ka_cfg.flags & KA_FLAG_MOUSE_EN));
+    buf_kv_onoff(" Boot=", (uint8_t)(g_ka_cfg.flags & KA_FLAG_BOOT_DEMO));
+    buf_kv_u16(" ", g_ka_cfg.mouse_interval_sec);
+    buf_kv_u16("s ", g_ka_cfg.mouse_step_px);
+    buf_kv_u16("px Z", g_ka_cfg.mouse_led_zone);
+    buf_kv_onoff(" | [NUMLK] ", (uint8_t)(g_ka_cfg.flags & KA_FLAG_NUMLOCK_EN));
+    buf_kv_u16(" ", g_ka_cfg.numlock_interval_sec);
+    buf_kv_u16("s Z", g_ka_cfg.numlock_led_zone);
+    buf_kv_u16("\n[KEYMAP] Custom=", keymap_count_custom_slots());
     buf_putc('\n');
     s_cfg_buf[s_buf_len] = 0u;
 }
 
+static const __code uint8_t k_typer_presets[6] = { 1u, 2u, 5u, 10u, 15u, 20u };
+
+void typer_reset_defaults(void)
+{
+    g_typer_delay_ms = TYPER_DELAY_DEFAULT_MS;
+}
+
 void typer_init(void)
 {
+    if (g_typer_delay_ms < TYPER_DELAY_MIN_MS || g_typer_delay_ms > TYPER_DELAY_MAX_MS) {
+        g_typer_delay_ms = TYPER_DELAY_DEFAULT_MS;
+    }
     s_state      = TYPER_IDLE;
     s_from_xdata = 0u;
     s_buf_idx    = 0u;
     s_buf_len    = 0u;
     s_phase_ms   = 0u;
+}
+
+void typer_step_speed(int8_t dir)
+{
+    uint8_t i, idx = 1u;
+    if (dir > 0) {
+        idx = 5u;
+        for (i = 0u; i < 6u; i++) {
+            if (k_typer_presets[i] > g_typer_delay_ms) {
+                idx = i;
+                break;
+            }
+        }
+    } else {
+        idx = 0u;
+        for (i = 6u; i > 0u; i--) {
+            if (k_typer_presets[i - 1u] < g_typer_delay_ms) {
+                idx = (uint8_t)(i - 1u);
+                break;
+            }
+        }
+    }
+    g_typer_delay_ms = k_typer_presets[idx];
+    nvm_mark_dirty(NVM_DIRTY_SETTINGS);
+    rgb_preview_zone(idx, (idx <= 1u) ? 0u : 255u, (idx <= 1u) ? 255u : 170u, (idx <= 1u) ? 180u : 0u);
 }
 
 void typer_abort(void)
@@ -310,52 +298,46 @@ uint8_t typer_is_active(void)
     return (s_state != TYPER_IDLE) ? 1u : 0u;
 }
 
-void typer_start_xdata(const __xdata uint8_t *buf, uint16_t len)
+static uint8_t typer_ready_or_toggle(void)
 {
-    if (!g_usb_configured || g_kbd_locked || len == 0u) {
-        return;
+    if (!g_usb_configured || g_kbd_locked) {
+        return 0u;
     }
     if (s_state != TYPER_IDLE) {
         typer_abort();
-        return;
+        return 0u;
     }
-    s_from_xdata = 1u;
-    s_ram_ptr    = buf;
-    s_buf_idx    = 0u;
-    s_buf_len    = len;
-    s_phase_ms   = 0u;
-    s_state      = TYPER_WAIT_RELEASE;
+    s_buf_idx  = 0u;
+    s_phase_ms = 0u;
+    s_state    = TYPER_WAIT_RELEASE;
     usb_release_all_hid();
+    return 1u;
+}
+
+void typer_start_xdata(const __xdata uint8_t *buf, uint16_t len)
+{
+    if (len != 0u && typer_ready_or_toggle()) {
+        s_from_xdata = 1u;
+        s_ram_ptr    = buf;
+        s_buf_len    = len;
+    }
 }
 
 void typer_start_config(void)
 {
-    if (!g_usb_configured || g_kbd_locked) {
-        return;
+    if (typer_ready_or_toggle()) {
+        format_live_config();
+        s_from_xdata = 1u;
+        s_ram_ptr    = s_cfg_buf;
     }
-    if (s_state != TYPER_IDLE) {
-        typer_abort();
-        return;
-    }
-    format_live_config();
-    typer_start_xdata(s_cfg_buf, s_buf_len);
 }
 
 void typer_start_guide(void)
 {
-    if (!g_usb_configured || g_kbd_locked) {
-        return;
+    if (typer_ready_or_toggle()) {
+        s_from_xdata = 0u;
+        s_rom_ptr    = (const __code uint8_t *)k_quick_guide;
     }
-    if (s_state != TYPER_IDLE) {
-        typer_abort();
-        return;
-    }
-    s_from_xdata = 0u;
-    s_rom_ptr    = (const __code uint8_t *)k_quick_guide;
-    s_buf_idx    = 0u;
-    s_phase_ms   = 0u;
-    s_state      = TYPER_WAIT_RELEASE;
-    usb_release_all_hid();
 }
 
 static uint8_t fetch_next_char(void)
@@ -398,7 +380,7 @@ void typer_tick_1ms(uint8_t any_key_down, uint8_t esc_down)
 
     if (s_state == TYPER_PRESS) {
         s_phase_ms++;
-        if (s_phase_ms >= 2u) {
+        if (s_phase_ms >= g_typer_delay_ms) {
             if (send_typer_key(0u, 0u)) {
                 s_phase_ms = 0u;
                 s_state    = TYPER_RELEASE;
@@ -408,7 +390,8 @@ void typer_tick_1ms(uint8_t any_key_down, uint8_t esc_down)
     }
 
     if (s_state == TYPER_RELEASE) {
-        uint8_t wait_target = (s_cur_char == (uint8_t)'\n') ? 8u : 2u;
+        uint8_t d = g_typer_delay_ms;
+        uint8_t wait_target = (s_cur_char == (uint8_t)'\n') ? ((d < 4u) ? 8u : (uint8_t)(d << 1)) : d;
         s_phase_ms++;
         if (s_phase_ms >= wait_target) {
             __data uint8_t mod = 0u;

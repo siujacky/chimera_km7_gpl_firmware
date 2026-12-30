@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """
-Pre-flash verification & benchmark suite for Chimera KM7 GPLv3 v2.4.1 8051 firmware:
+Pre-flash verification & benchmark suite for Chimera KM7 GPLv3 v2.5.0 8051 firmware:
 1. Static SDCC map, memory & ISR call-graph audit:
    - Zero non-zero XINIT/XISEG (no MOVX @Ri touch of P2)
    - Zero 3-byte generic pointer helpers (__gptrget / __gptrput eliminated!)
@@ -16,6 +16,8 @@ Pre-flash verification & benchmark suite for Chimera KM7 GPLv3 v2.4.1 8051 firmw
    - Test 4: Keyboard Password Lock 3-LED blink override (P0.2, P0.3, P7.5)
    - Test 5: Runtime USB ISP request -> 0x7B00 -> 0x7B0A
    - Test 6: Locked-state USB ISP [0x05, 0x75] firewall + untypeable-key filter + Numpad PIN unlock
+   - Test 7: v2.5 Per-key reactive RGB Heatmap (k_slot_to_zone -> Z00/Z14), Dual-Layer Fn WRITE_KEY (0xB1),
+             and Adjustable Macro Speed SET_TYPER (0xD5)
 """
 import glob
 import os
@@ -133,7 +135,8 @@ def main():
         "_typer_start_config", "_typer_start_guide",
         "_security_lock_now", "_security_on_locked_key", "_security_set_password_from_host",
         "_g_kbd_locked", "_g_sec_pwd_len", "_security_led_override_mask",
-        "_g_zone_r", "_g_zone_g",
+        "_g_zone_r", "_g_zone_g", "_g_rgb_cfg", "_rgb_notify_keypress", "_rgb_refresh_now",
+        "_g_keymap", "_g_typer_delay_ms", "_keymap_consumer_usage_by_idx",
         "_macro_try_trigger", "_macro_save_to_flash",
     ):
         assert req in syms, f"Missing symbol {req} in linker map!"
@@ -370,7 +373,75 @@ def main():
     print("[sim]   PASS: Runtime USB ISP [0x05,0x75] BLOCKED while locked (0) and ALLOWED once unlocked (1)!")
     print("[sim]   PASS: Wrong PIN kept keyboard LOCKED (1), and Numpad KP_1..KP_4 + KP_Enter UNLOCKED (0) top-row '1234'!")
 
-    print("[sim] ALL v2.4.1 PRE-FLASH SIMULATION, CALL-GRAPH, TIMING, DEBOUNCE & SECURITY CHECKS PASSED!")
+    # Test 7: v2.5 Per-Key Reactive RGB Heatmap + Programmable Fn Layer (0xB1) + Macro Speed (0xD5)
+    print("[sim] Test 7: v2.5 Reactive Heatmap (Esc->Z00, Enter->Z14), Dual-Layer Fn (0xB1), & Macro Speed (0xD5)...")
+    rgb_cfg_addr  = syms["_g_rgb_cfg"]
+    rgb_key_addr  = syms["_rgb_notify_keypress"]
+    rgb_ref_addr  = syms["_rgb_refresh_now"]
+    zone_g_addr   = syms["_g_zone_g"]
+    keymap_addr   = syms["_g_keymap"]
+    tdelay_addr   = syms["_g_typer_delay_ms"]
+    slot11_addr   = keymap_addr + 11 * 4  # Slot 11 = 'H' (base_kc = 0x0B)
+
+    t7_cmds = [
+        f"break 0x{usb_init_addr:04x}",
+        "run",
+        "del 1",
+        "step 4000",
+        "set memory sfr 0xa8 0x00",  # EA=0 for deterministic vector/function calls
+        f"break 0x{trap_ret:04x}",
+        # 1. Switch RGB to RGB_MODE_HEATMAP (7), brightness 4, notify Esc (slot 8 -> Z00) & Enter (slot 23 -> Z14)
+        f"set memory xram 0x{rgb_cfg_addr + 1:04x} 0x07 0x04",
+        *call_bounded(rgb_key_addr, 8),
+        *call_bounded(rgb_key_addr, 23),
+        *call_bounded(rgb_ref_addr),
+        f"dump xram 0x{zone_g_addr + 0:04x} 0x{zone_g_addr + 0:04x}",
+        f"dump xram 0x{zone_g_addr + 5:04x} 0x{zone_g_addr + 5:04x}",
+        f"dump xram 0x{zone_g_addr + 14:04x} 0x{zone_g_addr + 14:04x}",
+        # 2. Send CMD08_GPL_WRITE_KEY (0xB1) on Slot 11 ('H') with layer_mask=2 (KEY_LAYER_FN): LCTRL (0x01) + C (0x06)
+        "set memory xram 0x1100 0x21 0x09 0x08 0x03 0x01 0x00 0x21 0x00",
+        "set memory sfr 0x92 0x10",
+        *call_bounded(0x003B),
+        "set memory xram 0x1100 0x08 0xb1 0x0b 0x01 0x00 0x00 0x06 0x02",
+        "set memory sfr 0x9e 0x08",
+        "set memory sfr 0x93 0x10",
+        *call_bounded(0x003B),
+        "set memory xram 0x1100 0x00",
+        "set memory sfr 0x9e 0x01",
+        "set memory sfr 0x93 0x10",
+        *call_bounded(0x003B),
+        "set memory sfr 0x93 0x01",
+        *call_bounded(0x003B),
+        f"dump xram 0x{slot11_addr:04x} 0x{slot11_addr + 3:04x}",
+        # 3. Send CMD08_GPL_SET_TYPER (0xD5) delay_ms = 12 (0x0C), save = 0
+        "set memory xram 0x1100 0x21 0x09 0x08 0x03 0x01 0x00 0x21 0x00",
+        "set memory sfr 0x92 0x10",
+        *call_bounded(0x003B),
+        "set memory xram 0x1100 0x08 0xd5 0x0c 0x00",
+        "set memory sfr 0x9e 0x04",
+        "set memory sfr 0x93 0x10",
+        *call_bounded(0x003B),
+        "set memory sfr 0x93 0x01",
+        *call_bounded(0x003B),
+        f"dump xram 0x{tdelay_addr:04x} 0x{tdelay_addr:04x}",
+    ]
+    out7 = run_ucsim(ucsim, jtag_hex_path, t7_cmds)
+    zg0  = [int(x, 16) for x in re.findall(rf"0x0*{zone_g_addr + 0:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\.", out7)]
+    zg5  = [int(x, 16) for x in re.findall(rf"0x0*{zone_g_addr + 5:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\.", out7)]
+    zg14 = [int(x, 16) for x in re.findall(rf"0x0*{zone_g_addr + 14:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\.", out7)]
+    m_s11 = re.search(rf"0x0*{slot11_addr:04x}\s+([0-9a-fA-F]{{2}})\s+([0-9a-fA-F]{{2}})\s+([0-9a-fA-F]{{2}})\s+([0-9a-fA-F]{{2}})", out7)
+    m_td  = [int(x, 16) for x in re.findall(rf"0x0*{tdelay_addr:04x}\s{{8,}}([0-9a-fA-F]{{2}})\s+\.", out7)]
+
+    assert zg0 and zg0[-1] > 100 and zg14 and zg14[-1] > 100 and zg5 == [4], \
+        f"Reactive Heatmap mismatch: Z00_G={zg0}, Z05_G={zg5}, Z14_G={zg14}\n{out7}"
+    assert m_s11 and [int(m_s11.group(i), 16) for i in range(1, 5)] == [0x01, 0x00, 0x0B, 0x06], \
+        f"Dual-layer Fn WRITE_KEY mismatch on slot 11: {m_s11.groups() if m_s11 else None}\n{out7}"
+    assert m_td == [12], f"SET_TYPER (0xD5) mismatch: expected [12], got {m_td}\n{out7}"
+    print(f"[sim]   PASS: Reactive Heatmap lit physical Z00 (G={zg0[-1]}) & Z14 (G={zg14[-1]}) while idle Z05 stayed cold (G={zg5[-1]})!")
+    print("[sim]   PASS: Dual-layer WRITE_KEY (0xB1, layer=2) stored Fn=LCTRL+C [01 00 0B 06] while preserving Base 'H' (0x0B)!")
+    print("[sim]   PASS: SET_TYPER (0xD5) updated g_typer_delay_ms = 12 ms/phase!")
+
+    print("[sim] ALL v2.5.0 PRE-FLASH SIMULATION, CALL-GRAPH, TIMING, DEBOUNCE, SECURITY & v2.5 FEATURE CHECKS PASSED!")
 
 if __name__ == "__main__":
     main()

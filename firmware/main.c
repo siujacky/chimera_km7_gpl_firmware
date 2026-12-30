@@ -402,17 +402,15 @@ void scan_matrix_1ms(void)
 
 static uint8_t apply_wasd_swap(uint8_t kc)
 {
-    switch (kc) {
-    case 0x1Au: return 0x52u;
-    case 0x04u: return 0x50u;
-    case 0x16u: return 0x51u;
-    case 0x07u: return 0x4Fu;
-    case 0x52u: return 0x1Au;
-    case 0x50u: return 0x04u;
-    case 0x51u: return 0x16u;
-    case 0x4Fu: return 0x07u;
-    default:    return kc;
+    static const __code uint8_t k_wasd[4][2] = {
+        { 0x1Au, 0x52u }, { 0x04u, 0x50u }, { 0x16u, 0x51u }, { 0x07u, 0x4Fu }
+    };
+    uint8_t i;
+    for (i = 0u; i < 4u; i++) {
+        if (kc == k_wasd[i][0]) { return k_wasd[i][1]; }
+        if (kc == k_wasd[i][1]) { return k_wasd[i][0]; }
     }
+    return kc;
 }
 
 static uint8_t matrix_any_key_down(void)
@@ -426,15 +424,30 @@ static uint8_t matrix_any_key_down(void)
     return 0u;
 }
 
-static void matrix_clear_prev_reports(void)
+static void zero_x(__xdata uint8_t *p, uint8_t n)
+{
+    while (n--) {
+        *p++ = 0u;
+    }
+}
+
+static uint8_t xbuf_diff_and_sync(__xdata uint8_t *prev, const __xdata uint8_t *cur, uint8_t n, uint8_t do_copy)
 {
     uint8_t i;
-    for (i = 0u; i < 8u; i++) {
-        s_prev_boot_rep[i] = 0u;
+    for (i = 0u; i < n; i++) {
+        if (do_copy) {
+            prev[i] = cur[i];
+        } else if (prev[i] != cur[i]) {
+            return 1u;
+        }
     }
-    for (i = 0u; i < NKRO_REPORT_LEN; i++) {
-        s_prev_nkro_rep[i] = 0u;
-    }
+    return 0u;
+}
+
+static void matrix_clear_prev_reports(void)
+{
+    zero_x(s_prev_boot_rep, 8u);
+    zero_x(s_prev_nkro_rep, NKRO_REPORT_LEN);
     s_prev_consumer = 0u;
     s_matrix_dirty  = 1u;
 }
@@ -456,87 +469,113 @@ static uint8_t current_held_modifiers(void)
     return mods;
 }
 
+/* Tier-1 Protected Core Admin Fn Chords (never shadowed by macros or custom Fn layer) */
+static uint8_t handle_core_admin_fn(uint8_t kc)
+{
+    switch (kc) {
+    case 0x4Cu: security_lock_now();         suppress_currently_held_keys(); return 1u;
+    case 0x2Eu: security_start_pwd_record(); suppress_currently_held_keys(); return 1u;
+    case 0x2Du: security_start_key_pick();   suppress_currently_held_keys(); return 1u;
+    case 0x2Bu: macro_toggle_record();       suppress_currently_held_keys(); return 1u;
+    case 0x16u: g_usb_flash_op = 1u; return 1u; /* Fn + S: Save EEPROM */
+    case 0x15u: g_usb_flash_op = 4u; return 1u; /* Fn + R: Reload EEPROM */
+    case 0x29u: g_usb_flash_op = 2u; return 1u; /* Fn + Esc: RAM Defaults */
+    default:    return 0u;
+    }
+}
+
+/* Compact 2-byte { hid_kc, action_id } table for Tier-4 Built-In Secondary Fn Shortcuts */
+static const __code uint8_t k_fn_act_tbl[][2] = {
+    { 0x25u,  1u }, /* Fn + 8: Macro Speed Faster (toward 1ms) */
+    { 0x26u,  2u }, /* Fn + 9: Macro Speed Slower (toward 20ms KVM) */
+    { 0x27u,  3u }, /* Fn + 0: RGB Off */
+    { 0x1Au,  4u }, /* Fn + W: WASD Swap */
+    { 0x13u,  5u }, /* Fn + P: Type Config */
+    { 0x46u,  5u }, /* Fn + PrtSc: Type Config */
+    { 0x0Bu,  6u }, /* Fn + H: Type Quick Guide */
+    { 0x0Au,  6u }, /* Fn + G: Type Quick Guide */
+    { 0x47u,  7u }, /* Fn + ScrLk: RGB Cycle Mode */
+    { 0x49u,  8u }, /* Fn + Ins: RGB Cycle Color */
+    { 0x4Bu,  9u }, /* Fn + PgUp: Bri+ */
+    { 0x4Eu, 10u }, /* Fn + PgDn: Bri- */
+    { 0x48u, 11u }, /* Fn + Pause: RGB Mute */
+    { 0x50u, 12u }, /* Fn + Left: Spd- */
+    { 0x4Fu, 13u }, /* Fn + Right: Spd+ */
+    { 0x1Du, 14u }, /* Fn + Z: Edit Zone- */
+    { 0x1Bu, 15u }, /* Fn + X: Edit Zone+ */
+    { 0x06u, 16u }, /* Fn + C: Edit Zone Color */
+    { 0x10u, 17u }, /* Fn + M: Mouse KA Toggle */
+    { 0x05u, 18u }, /* Fn + B: Boot Demo Toggle */
+    { 0x07u, 19u }, /* Fn + D: Start Square Demo */
+    { 0x52u, 20u }, /* Fn + Up: Mouse Range+ */
+    { 0x51u, 21u }, /* Fn + Down: Mouse Range- */
+    { 0x2Fu, 22u }, /* Fn + [: Mouse Interval- */
+    { 0x30u, 23u }, /* Fn + ]: Mouse Interval+ */
+    { 0x36u, 24u }, /* Fn + ,: Mouse Zone- */
+    { 0x37u, 25u }, /* Fn + .: Mouse Zone+ */
+    { 0x38u, 26u }, /* Fn + /: Mouse Color */
+    { 0x11u, 27u }, /* Fn + N: NumLock KA Toggle */
+    { 0x17u, 28u }, /* Fn + T: NumLock Test Pulse */
+    { 0x33u, 29u }, /* Fn + ;: NumLock Interval- */
+    { 0x34u, 30u }, /* Fn + ': NumLock Interval+ */
+    { 0x0Eu, 31u }, /* Fn + K: NumLock Zone- */
+    { 0x0Fu, 32u }, /* Fn + L: NumLock Zone+ */
+    { 0x12u, 33u }, /* Fn + O: NumLock Color */
+};
+
 static uint8_t handle_fn_shortcut(uint8_t kc)
 {
-    if (kc >= 0x1Eu && kc <= 0x22u) { /* Fn + 1..5: Wave/Static/Breathe/Spectrum/Custom */
+    uint8_t i, act = 0u;
+    if (kc >= 0x1Eu && kc <= 0x24u) { /* Fn + 1..7: Wave..Custom, Ripple, Heatmap */
         g_rgb_cfg.muted = 0u;
         g_rgb_cfg.mode  = (uint8_t)(kc - 0x1Du);
         nvm_mark_dirty(NVM_DIRTY_SETTINGS);
         rgb_mark_dirty();
         return 1u;
     }
-
-    switch (kc) {
-    case 0x4Cu: /* Fn + Delete: Lock Keyboard Immediately */
-        security_lock_now();
-        suppress_currently_held_keys();
-        return 1u;
-    case 0x2Eu: /* Fn + =: Record Unlock Password Onboard */
-        security_start_pwd_record();
-        suppress_currently_held_keys();
-        return 1u;
-    case 0x2Du: /* Fn + -: Assign Custom Lock Key Onboard */
-        security_start_key_pick();
-        suppress_currently_held_keys();
-        return 1u;
-    case 0x2Bu: /* Fn + Tab: Start / Stop 10-Slot Text Macro Recording */
-        macro_toggle_record();
-        suppress_currently_held_keys();
-        return 1u;
-    case 0x16u: /* Fn + S: Explicit Save ALL Settings, Macros, Password & Keymap */
-        g_usb_flash_op = 1u;
-        return 1u;
-    case 0x15u: /* Fn + R: Reload Saved Profile from EEPROM */
-        g_usb_flash_op = 4u;
-        return 1u;
-    case 0x29u: /* Fn + Escape: Load Factory Defaults into RAM */
-        g_usb_flash_op = 2u;
-        return 1u;
-    default:
-        break;
+    for (i = 0u; i < (uint8_t)(sizeof(k_fn_act_tbl) / 2u); i++) {
+        if (k_fn_act_tbl[i][0] == kc) {
+            act = k_fn_act_tbl[i][1];
+            break;
+        }
     }
-
-    /* User-recorded Fn + Key Text Macros take priority over secondary shortcuts */
-    if (macro_try_trigger(kc)) {
-        suppress_currently_held_keys();
-        return 1u;
+    if (act == 0u) {
+        return 0u;
     }
-
-    switch (kc) {
-    case 0x1Au: g_status_flags ^= STATUS_FLAG_WASD_SWAP; nvm_mark_dirty(NVM_DIRTY_SETTINGS); break;
-    case 0x13u:
-    case 0x46u: typer_start_config(); suppress_currently_held_keys(); break;
-    case 0x0Bu:
-    case 0x0Au: typer_start_guide();  suppress_currently_held_keys(); break;
-    case 0x47u: rgb_cycle_mode();        break;
-    case 0x49u: rgb_cycle_color();       break;
-    case 0x4Bu: rgb_step_brightness(1);  break;
-    case 0x4Eu: rgb_step_brightness(-1); break;
-    case 0x48u: rgb_toggle_mute();       break;
-    case 0x50u: rgb_step_speed(-1);      break;
-    case 0x4Fu: rgb_step_speed(1);       break;
-    case 0x27u: g_rgb_cfg.mode = RGB_MODE_OFF; nvm_mark_dirty(NVM_DIRTY_SETTINGS); rgb_mark_dirty(); break;
-    case 0x1Du: rgb_edit_zone_step(-1);  break;
-    case 0x1Bu: rgb_edit_zone_step(1);   break;
-    case 0x06u: rgb_edit_zone_cycle_color(); break;
-    case 0x10u: keepawake_toggle_mouse();     break;
-    case 0x05u: keepawake_toggle_boot_demo(); break;
-    case 0x07u: keepawake_start_demo();       break;
-    case 0x52u: keepawake_step_mouse_range(1);  break;
-    case 0x51u: keepawake_step_mouse_range(-1); break;
-    case 0x2Fu: keepawake_step_interval(0u, -1); break;
-    case 0x30u: keepawake_step_interval(0u, 1);  break;
-    case 0x36u: keepawake_step_zone(0u, -1);     break;
-    case 0x37u: keepawake_step_zone(0u, 1);      break;
-    case 0x38u: keepawake_cycle_color(0u);       break;
-    case 0x11u: keepawake_toggle_numlock();      break;
-    case 0x17u: keepawake_start_numlock_pulse(); break;
-    case 0x33u: keepawake_step_interval(1u, -1); break;
-    case 0x34u: keepawake_step_interval(1u, 1);  break;
-    case 0x0Eu: keepawake_step_zone(1u, -1);     break;
-    case 0x0Fu: keepawake_step_zone(1u, 1);      break;
-    case 0x12u: keepawake_cycle_color(1u);       break;
-    default:    return 0u;
+    switch (act) {
+    case  1u: typer_step_speed(-1); break;
+    case  2u: typer_step_speed(1);  break;
+    case  3u: g_rgb_cfg.mode = RGB_MODE_OFF; nvm_mark_dirty(NVM_DIRTY_SETTINGS); rgb_mark_dirty(); break;
+    case  4u: g_status_flags ^= STATUS_FLAG_WASD_SWAP; nvm_mark_dirty(NVM_DIRTY_SETTINGS); break;
+    case  5u: typer_start_config(); suppress_currently_held_keys(); break;
+    case  6u: typer_start_guide();  suppress_currently_held_keys(); break;
+    case  7u: rgb_cycle_mode();        break;
+    case  8u: rgb_cycle_color();       break;
+    case  9u: rgb_step_brightness(1);  break;
+    case 10u: rgb_step_brightness(-1); break;
+    case 11u: rgb_toggle_mute();       break;
+    case 12u: rgb_step_speed(-1);      break;
+    case 13u: rgb_step_speed(1);       break;
+    case 14u: rgb_edit_zone_step(-1);  break;
+    case 15u: rgb_edit_zone_step(1);   break;
+    case 16u: rgb_edit_zone_cycle_color(); break;
+    case 17u: keepawake_toggle_mouse();     break;
+    case 18u: keepawake_toggle_boot_demo(); break;
+    case 19u: keepawake_start_demo();       break;
+    case 20u: keepawake_step_mouse_range(1);  break;
+    case 21u: keepawake_step_mouse_range(-1); break;
+    case 22u: keepawake_step_interval(0u, -1); break;
+    case 23u: keepawake_step_interval(0u, 1);  break;
+    case 24u: keepawake_step_zone(0u, -1);     break;
+    case 25u: keepawake_step_zone(0u, 1);      break;
+    case 26u: keepawake_cycle_color(0u);       break;
+    case 27u: keepawake_toggle_numlock();      break;
+    case 28u: keepawake_start_numlock_pulse(); break;
+    case 29u: keepawake_step_interval(1u, -1); break;
+    case 30u: keepawake_step_interval(1u, 1);  break;
+    case 31u: keepawake_step_zone(1u, -1);     break;
+    case 32u: keepawake_step_zone(1u, 1);      break;
+    default:  keepawake_cycle_color(1u);       break;
     }
     return 1u;
 }
@@ -564,29 +603,21 @@ static void route_special_mode_edges(uint8_t fn_down)
                 kc = g_keymap[slot][2];
                 if (g_kbd_locked) {
                     security_on_locked_key(kc);
-                    if (!g_kbd_locked) {
-                        suppress_currently_held_keys();
-                        matrix_clear_prev_reports();
-                        return;
-                    }
+                    if (!g_kbd_locked) { goto mode_done; }
                 } else if (g_sec_rec_mode != SEC_REC_NONE) {
                     security_on_rec_key(slot, kc, fn_down);
-                    if (g_sec_rec_mode == SEC_REC_NONE) {
-                        suppress_currently_held_keys();
-                        matrix_clear_prev_reports();
-                        return;
-                    }
+                    if (g_sec_rec_mode == SEC_REC_NONE) { goto mode_done; }
                 } else if (g_macro_rec_state != MACRO_REC_IDLE) {
                     macro_on_rec_key(kc, mods, fn_down);
-                    if (g_macro_rec_state == MACRO_REC_IDLE) {
-                        suppress_currently_held_keys();
-                        matrix_clear_prev_reports();
-                        return;
-                    }
+                    if (g_macro_rec_state == MACRO_REC_IDLE) { goto mode_done; }
                 }
             }
         }
     }
+    return;
+mode_done:
+    suppress_currently_held_keys();
+    matrix_clear_prev_reports();
 }
 
 static void process_keys_and_send_reports(void)
@@ -599,8 +630,6 @@ static void process_keys_and_send_reports(void)
     uint8_t boot_idx  = 2u;
     uint8_t mods_acc  = 0u;
     uint16_t consumer_code = 0u;
-    uint8_t boot_changed = 0u;
-    uint8_t nkro_changed = 0u;
 
     /* Runtime ISP bootloader chord (unlocked only): Fn + Backspace + Escape */
     if (!g_kbd_locked && fn_down && (g_col_stable[10] & 0x02u) && (g_col_stable[1] & 0x04u)) {
@@ -621,13 +650,9 @@ static void process_keys_and_send_reports(void)
     s_prev_numlock_inj = num_inj;
     boot_proto         = g_usb_boot_protocol;
 
-    for (i = 0u; i < 8u; i++) {
-        s_boot_rep[i] = 0u;
-    }
+    zero_x(s_boot_rep, 8u);
+    zero_x(s_nkro_rep, NKRO_REPORT_LEN);
     s_nkro_rep[0] = REPORT_ID_NKRO;
-    for (i = 1u; i < NKRO_REPORT_LEN; i++) {
-        s_nkro_rep[i] = 0u;
-    }
 
     for (c = 0u; c < CHIMERA_MATRIX_COLS; c++, base_slot = (uint8_t)(base_slot + 6u)) {
         uint8_t col_bits = (uint8_t)(g_col_stable[c] & (uint8_t)~s_col_suppress[c]);
@@ -650,6 +675,9 @@ static void process_keys_and_send_reports(void)
                 continue;
             }
             is_rise = (rise_bits & bit) ? 1u : 0u;
+            if (is_rise) {
+                rgb_notify_keypress(slot);
+            }
 
             /* Check User-Defined Keyboard Lock Key */
             if (is_rise && slot == g_sec_lock_slot) {
@@ -666,32 +694,61 @@ static void process_keys_and_send_reports(void)
             kc  = kp[2];
 
             if (is_rise && fn_down) {
-                if ((mod & 0x08u) != 0u) { /* Fn + Left Win: Toggle Win-Lock */
+                /* Tier 1: Core Admin Chords (Win-Lock, Lock, Password, Macro Rec, Save/Reload/Reset) */
+                if ((mod & 0x08u) != 0u) {
                     s_col_suppress[c] |= bit;
                     g_status_flags ^= STATUS_FLAG_WIN_LOCK;
                     nvm_mark_dirty(NVM_DIRTY_SETTINGS);
                     continue;
                 }
-                if (handle_fn_shortcut(kc)) {
+                if (handle_core_admin_fn(kc)) {
                     s_col_suppress[c] |= bit;
-                    if (g_kbd_locked || g_sec_rec_mode != SEC_REC_NONE ||
-                        g_macro_rec_state != MACRO_REC_IDLE || typer_is_active()) {
+                    if (g_kbd_locked || g_sec_rec_mode != SEC_REC_NONE || g_macro_rec_state != MACRO_REC_IDLE) {
                         return;
                     }
                     continue;
                 }
-                if (keymap_fn_consumer_usage(kc) != 0u) {
+                /* Tier 2: User-Recorded 10-Slot Fn+Key Text Macros */
+                if (macro_try_trigger(kc)) {
+                    suppress_currently_held_keys();
+                    return;
+                }
+                /* Tier 3: Programmable Secondary Fn Layer (kp[0]=fn_attr/mod, kp[3]=fn_code) */
+                if (kp[0] != 0u || kp[3] != 0u) {
                     s_col_fn_active[c] |= bit;
+                } else if (handle_fn_shortcut(kc)) {
+                    /* Tier 4: Default Built-In Secondary Fn Shortcuts */
+                    s_col_suppress[c] |= bit;
+                    if (typer_is_active()) {
+                        return;
+                    }
+                    continue;
                 }
             }
             if (s_col_fn_active[c] & bit) {
                 if (fn_down) {
-                    uint16_t cu = keymap_fn_consumer_usage(kc);
-                    if (cu != 0u) {
-                        consumer_code = cu;
+                    uint8_t fa = kp[0];
+                    uint8_t fc = kp[3];
+                    if (fa == FN_ATTR_CONSUMER) {
+                        uint16_t cu = keymap_consumer_usage_by_idx(fc);
+                        if (cu != 0u) {
+                            consumer_code = cu;
+                        }
+                        continue;
                     }
+                    if (fa == FN_ATTR_NONE) {
+                        continue;
+                    }
+                    mod = fa;
+                    kc  = fc;
+                } else {
+                    /* Fn released while key still held: drop Fn key cleanly & suppress base ghosting */
+                    continue;
                 }
-                continue;
+            } else {
+                if (kc != 0u && (g_status_flags & STATUS_FLAG_WASD_SWAP)) {
+                    kc = apply_wasd_swap(kc);
+                }
             }
 
             if (g_status_flags & STATUS_FLAG_WIN_LOCK) {
@@ -700,9 +757,6 @@ static void process_keys_and_send_reports(void)
             mods_acc |= mod;
 
             if (kc != 0u) {
-                if (g_status_flags & STATUS_FLAG_WASD_SWAP) {
-                    kc = apply_wasd_swap(kc);
-                }
                 if (boot_proto || kc > 0x9Fu) {
                     if (boot_idx < 8u) {
                         s_boot_rep[boot_idx++] = kc;
@@ -734,33 +788,17 @@ static void process_keys_and_send_reports(void)
         }
     }
 
-    for (i = 0u; i < 8u; i++) {
-        if (s_boot_rep[i] != s_prev_boot_rep[i]) {
-            boot_changed = 1u;
-            break;
-        }
-    }
-    if (boot_changed) {
+    if (xbuf_diff_and_sync(s_prev_boot_rep, s_boot_rep, 8u, 0u)) {
         if (usb_try_send_boot_kbd(s_boot_rep)) {
-            for (i = 0u; i < 8u; i++) {
-                s_prev_boot_rep[i] = s_boot_rep[i];
-            }
+            xbuf_diff_and_sync(s_prev_boot_rep, s_boot_rep, 8u, 1u);
         } else {
-            s_matrix_dirty = 1u; /* Endpoint busy on this frame -> retry immediately next pass */
+            s_matrix_dirty = 1u;
         }
     }
 
-    for (i = 1u; i < NKRO_REPORT_LEN; i++) {
-        if (s_nkro_rep[i] != s_prev_nkro_rep[i]) {
-            nkro_changed = 1u;
-            break;
-        }
-    }
-    if (nkro_changed) {
+    if (xbuf_diff_and_sync(&s_prev_nkro_rep[1], &s_nkro_rep[1], (uint8_t)(NKRO_REPORT_LEN - 1u), 0u)) {
         if (usb_try_send_ep2_report(s_nkro_rep, NKRO_REPORT_LEN)) {
-            for (i = 1u; i < NKRO_REPORT_LEN; i++) {
-                s_prev_nkro_rep[i] = s_nkro_rep[i];
-            }
+            xbuf_diff_and_sync(&s_prev_nkro_rep[1], &s_nkro_rep[1], (uint8_t)(NKRO_REPORT_LEN - 1u), 1u);
         } else {
             s_matrix_dirty = 1u;
         }
@@ -870,6 +908,7 @@ void main(void)
                 keepawake_reset_defaults();
                 security_reset_defaults();
                 macro_reset_defaults();
+                typer_reset_defaults();
                 rgb_reset_defaults();
                 g_status_flags = 0u;
                 keepawake_on_cfg_updated();
@@ -883,11 +922,6 @@ void main(void)
                 typer_abort();
                 nvm_reload_all();
             }
-        }
-
-        if (g_usb_rgb_dirty) {
-            g_usb_rgb_dirty = 0u;
-            rgb_mark_dirty();
         }
 
         if (g_usb_rgb_flush_now) {

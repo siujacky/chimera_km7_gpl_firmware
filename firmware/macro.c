@@ -125,7 +125,7 @@ static void save_bank_to_flash(uint8_t bank)
     const __code uint8_t *p = (const __code uint8_t *)flash_addr;
     const __xdata uint8_t *src = (const __xdata uint8_t *)&g_macros[base_slot];
     uint8_t chk = calc_bank_checksum_ram(src, base_slot);
-    uint16_t rem, waddr;
+    uint16_t rem;
     uint8_t s;
     __xdata uint8_t diff = 0u;
     __xdata uint8_t all_empty = 1u;
@@ -166,16 +166,7 @@ static void save_bank_to_flash(uint8_t bank)
     ssp_write_byte(flash_addr + 1u, 0x35u);
     ssp_write_byte(flash_addr + 2u, base_slot);
     ssp_write_byte(flash_addr + 3u, chk);
-
-    waddr = (uint16_t)(flash_addr + 4u);
-    rem   = MACRO_BANK_BYTES;
-    while (rem--) {
-        uint8_t v = *src++;
-        if (v != 0u) {
-            ssp_write_byte(waddr, v);
-        }
-        waddr++;
-    }
+    ssp_write_xdata_nz((uint16_t)(flash_addr + 4u), src, MACRO_BANK_BYTES);
 }
 
 void macro_refresh_count(void)
@@ -238,30 +229,28 @@ void macro_init(void)
     macro_load_from_flash();
 }
 
-uint8_t macro_count_used(void)
-{
-    return g_macro_used_count;
-}
-
 void macro_play_slot(uint8_t idx)
 {
+    const __xdata macro_slot_t *ms;
     if (g_kbd_locked || idx >= MACRO_SLOTS) {
         return;
     }
-    if (g_macros[idx].len > 0u) {
-        typer_start_xdata(g_macros[idx].text, g_macros[idx].len);
+    ms = &g_macros[idx];
+    if (ms->len > 0u) {
+        typer_start_xdata(ms->text, ms->len);
     }
 }
 
 uint8_t macro_try_trigger(uint8_t kc)
 {
     uint8_t s;
+    const __xdata macro_slot_t *ms = g_macros;
     if (kc == 0u || g_kbd_locked) {
         return 0u;
     }
-    for (s = 0u; s < MACRO_SLOTS; s++) {
-        if (g_macros[s].trigger_kc == kc && g_macros[s].len > 0u) {
-            typer_start_xdata(g_macros[s].text, g_macros[s].len);
+    for (s = 0u; s < MACRO_SLOTS; s++, ms++) {
+        if (ms->trigger_kc == kc && ms->len > 0u) {
+            typer_start_xdata(ms->text, ms->len);
             return 1u;
         }
     }
@@ -349,13 +338,16 @@ void macro_on_rec_key(uint8_t kc, uint8_t mods_down, uint8_t fn_down)
             rgb_banner(RGB_BAN(RGB_BAN_RED, 2u));
             return;
         }
-        for (s = 0u; s < MACRO_SLOTS; s++) {
-            if (g_macros[s].trigger_kc == kc) {
-                free_slot = s;
-                break;
-            }
-            if (free_slot == 0xFFu && (g_macros[s].trigger_kc == 0u || g_macros[s].len == 0u)) {
-                free_slot = s;
+        {
+            const __xdata macro_slot_t *ms = g_macros;
+            for (s = 0u; s < MACRO_SLOTS; s++, ms++) {
+                if (ms->trigger_kc == kc) {
+                    free_slot = s;
+                    break;
+                }
+                if (free_slot == 0xFFu && (ms->trigger_kc == 0u || ms->len == 0u)) {
+                    free_slot = s;
+                }
             }
         }
         if (free_slot == 0xFFu) {
@@ -385,8 +377,12 @@ void macro_on_rec_key(uint8_t kc, uint8_t mods_down, uint8_t fn_down)
         ch = hid_key_to_ascii(kc, (uint8_t)(mods_down & 0x22u));
         if (ch != 0u) {
             if (s_rec_len < MACRO_TEXT_MAX) {
+                uint8_t pz = s_rec_len;
+                while (pz >= CHIMERA_RGB_ZONES) {
+                    pz = (uint8_t)(pz - CHIMERA_RGB_ZONES);
+                }
                 s_rec_buf[s_rec_len++] = ch;
-                rgb_preview_zone((uint8_t)(s_rec_len % CHIMERA_RGB_ZONES), 0u, 220u, 255u);
+                rgb_preview_zone(pz, 0u, 220u, 255u);
             } else {
                 rgb_banner(RGB_BAN(RGB_BAN_RED, 1u)); /* 96-char limit reached */
             }

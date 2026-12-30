@@ -30,6 +30,7 @@ typedef struct {
 extern __data  uint8_t g_rgb_r;
 extern __data  uint8_t g_rgb_g;
 extern __data  uint8_t g_rgb_b;
+extern volatile __data uint8_t g_rgb_dirty;
 
 extern __xdata rgb_config_t g_rgb_cfg;
 extern __xdata uint8_t g_rgb_edit_zone;
@@ -44,15 +45,15 @@ void rgb_init(void);
 void rgb_reset_defaults(void);
 void rgb_prepare_20ms(void);
 void rgb_flush_if_dirty(void);
-void rgb_tick_20ms(void);
 void rgb_refresh_now(void);
 void rgb_flush_now(void);
-void rgb_mark_dirty(void);
+#define rgb_mark_dirty() do { g_rgb_dirty = 1u; } while (0)
 
 void rgb_load_custom_zones_from_flash(void);
 void rgb_save_custom_zones_to_flash(void);
 void rgb_load_preset(uint8_t idx);
 void rgb_set_zone_from_globals(uint8_t z);
+void rgb_notify_keypress(uint8_t slot);
 
 /* Visual feedback overlays (1-arg register calls -> zero DSEG _PARM spill!) */
 #define RGB_BAN_GREEN   0u

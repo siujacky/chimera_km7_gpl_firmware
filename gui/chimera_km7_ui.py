@@ -51,6 +51,23 @@ CMD08_GPL_GET_SECURITY  = 0xD1
 CMD08_GPL_READ_MACRO    = 0xD2
 CMD08_GPL_WRITE_MACRO   = 0xD3
 CMD08_GPL_PLAY_MACRO    = 0xD4
+CMD08_GPL_SET_TYPER     = 0xD5
+
+FN_ATTR_DEFAULT         = 0x00
+FN_ATTR_NONE            = 0xFD
+FN_ATTR_CONSUMER        = 0xFE
+KEY_LAYER_BASE          = 1
+KEY_LAYER_FN            = 2
+TYPER_DELAY_MIN_MS      = 1
+TYPER_DELAY_DEFAULT_MS  = 2
+TYPER_DELAY_MAX_MS      = 20
+
+CONSUMER_NAMES = [
+    "MEDIA_PLAYER", "MEDIA_VOL_DOWN", "MEDIA_VOL_UP", "MEDIA_MUTE",
+    "MEDIA_STOP", "MEDIA_PREV", "MEDIA_PLAY", "MEDIA_NEXT",
+    "MEDIA_MAIL", "MEDIA_HOME", "MEDIA_MYPC", "MEDIA_CALC",
+    "MEDIA_BRI_DOWN", "MEDIA_BRI_UP", "MEDIA_SEARCH", "MEDIA_BACK",
+]
 
 SEC_OP_SET_TRIGGER      = 1
 SEC_OP_SET_PASSWORD     = 2
@@ -74,7 +91,7 @@ KA_TRIGGER_TYPE_GUIDE    = 5
 
 MOUSE_STEP_MAX_PX = 1000
 
-RGB_MODES = ["off", "wave", "static", "breathe", "spectrum", "custom"]
+RGB_MODES = ["off", "wave", "static", "breathe", "spectrum", "custom", "ripple", "heatmap"]
 
 KEY_TABLE = [
     ("NONE", 0x00, 0x00),
@@ -127,10 +144,62 @@ def key_label(mod: int, code: int) -> str:
 
 def parse_key_name(name: str):
     u = name.strip().upper()
+    if u in ("LGUI",):
+        u = "LWIN"
+    elif u in ("RGUI",):
+        u = "RWIN"
     for kname, m, c in KEY_TABLE:
         if kname == u:
             return m, c
     raise ValueError(f"Unknown key name '{name}'")
+
+def format_fn_binding(fa: int, fc: int) -> str:
+    if fa == 0 and fc == 0:
+        return "DEFAULT"
+    if fa == FN_ATTR_NONE:
+        return "NONE"
+    if fa == FN_ATTR_CONSUMER:
+        if 1 <= fc <= len(CONSUMER_NAMES):
+            return CONSUMER_NAMES[fc - 1]
+        return f"MEDIA_{fc}"
+    mods = []
+    for bit, mname in (
+        (0x01, "LCTRL"), (0x02, "LSHIFT"), (0x04, "LALT"), (0x08, "LWIN"),
+        (0x10, "RCTRL"), (0x20, "RSHIFT"), (0x40, "RALT"), (0x80, "RWIN"),
+    ):
+        if fa & bit:
+            mods.append(mname)
+    if fc:
+        mods.append(key_label(0, fc))
+    return "+".join(mods) if mods else "DEFAULT"
+
+def parse_fn_target(spec: str):
+    u = spec.strip().upper()
+    if u == "DEFAULT":
+        return FN_ATTR_DEFAULT, 0
+    if u in ("NONE", "DISABLED", "OFF"):
+        return FN_ATTR_NONE, 0
+    if u in CONSUMER_NAMES:
+        return FN_ATTR_CONSUMER, CONSUMER_NAMES.index(u) + 1
+    mod_acc = 0
+    kc_acc = 0
+    saw_kc = False
+    for part in u.split("+"):
+        m, c = parse_key_name(part)
+        if m == 0 and c == 0:
+            raise ValueError(f"Invalid chord token '{part}'")
+        if m != 0 and c == 0:
+            mod_acc |= m
+        else:
+            if saw_kc:
+                raise ValueError(f"Only one non-modifier key allowed in Fn chord '{spec}'")
+            kc_acc = c
+            saw_kc = True
+    if mod_acc == 0 and not saw_kc:
+        raise ValueError(f"Invalid Fn target '{spec}'")
+    if mod_acc >= FN_ATTR_NONE:
+        raise ValueError(f"Modifier mask 0x{mod_acc:02X} conflicts with reserved Fn attribute")
+    return mod_acc, kc_acc
 
 def ascii_to_base_kcs(pwd: str) -> list:
     punct = {
@@ -417,6 +486,7 @@ class ChimeraDevice:
             "pwd_len": rx[23] if is_gpl else 0,
             "macro_count": rx[24] if is_gpl else 0,
             "lock_use_fn": bool(rx[25]) if is_gpl else False,
+            "typer_delay_ms": (rx[26] or TYPER_DELAY_DEFAULT_MS) if is_gpl else TYPER_DELAY_DEFAULT_MS,
         }
 
     def get_keepawake(self) -> dict:
@@ -567,7 +637,29 @@ class ChimeraDevice:
         tx[2] = slot
         tx[4] = mod
         tx[5] = code
+        tx[7] = KEY_LAYER_BASE
         self.set_feature(tx)
+
+    def write_fn_key(self, slot: int, fn_attr: int, fn_code: int):
+        tx = bytearray(LEN_REPORT_08)
+        tx[0] = REPORT_ID_VENDOR
+        tx[1] = CMD08_GPL_WRITE_KEY
+        tx[2] = slot
+        tx[3] = fn_attr & 0xFF
+        tx[6] = fn_code & 0xFF
+        tx[7] = KEY_LAYER_FN
+        self.set_feature(tx)
+
+    def set_typer_speed(self, delay_ms: int, save: bool = False):
+        d = max(TYPER_DELAY_MIN_MS, min(TYPER_DELAY_MAX_MS, int(delay_ms)))
+        tx = bytearray(LEN_REPORT_08)
+        tx[0] = REPORT_ID_VENDOR
+        tx[1] = CMD08_GPL_SET_TYPER
+        tx[2] = d
+        tx[3] = 1 if save else 0
+        self.set_feature(tx)
+        if save:
+            time.sleep(0.045)
 
     def set_locks(self, win_lock: bool, wasd_swap: bool, muted: bool, edit_zone: int = 0, save: bool = False):
         tx = bytearray(LEN_REPORT_08)
@@ -614,7 +706,7 @@ class ChimeraDevice:
         self.set_feature(tx)
         rx = self.get_feature(REPORT_ID_VENDOR, LEN_REPORT_08)
         if rx[1] != CMD08_GPL_GET_SECURITY:
-            return {"supported": False, "locked": False, "pwd_len": 0, "lock_slot": 0xFF, "lock_use_fn": False, "macro_used": 0, "triggers": [0]*10, "lengths": [0]*10}
+            return {"supported": False, "locked": False, "pwd_len": 0, "lock_slot": 0xFF, "lock_use_fn": False, "macro_used": 0, "triggers": [0]*10, "lengths": [0]*10, "typer_delay_ms": TYPER_DELAY_DEFAULT_MS}
         return {
             "supported": True,
             "locked": bool(rx[2]),
@@ -625,6 +717,7 @@ class ChimeraDevice:
             "rec_state": rx[7],
             "triggers": list(rx[8:18]),
             "lengths": list(rx[18:28]),
+            "typer_delay_ms": rx[28] or TYPER_DELAY_DEFAULT_MS,
         }
 
     def set_lock_trigger(self, lock_slot: int, use_fn: bool = False, save: bool = False):
@@ -743,7 +836,7 @@ def run_cli(args):
             if sec["supported"]:
                 trig = "Fn+Delete" if sec["lock_slot"] == SECURITY_SLOT_NONE else f"{'Fn+' if sec['lock_use_fn'] else ''}Slot {sec['lock_slot']}"
                 print(f"Kbd Lock    : {'LOCKED (3 LEDs Flashing)' if sec['locked'] else 'UNLOCKED'} | Password={'SET (' + str(sec['pwd_len']) + ' keys)' if sec['pwd_len'] else 'NONE'} | Trigger={trig}")
-                print(f"Text Macros : {sec['macro_used']}/{MACRO_SLOTS} active")
+                print(f"Text Macros : {sec['macro_used']}/{MACRO_SLOTS} active | Speed={sec['typer_delay_ms']} ms/phase")
             if ka["supported"]:
                 mc = ka["mouse_color"]
                 nc = ka["numlock_color"]
@@ -784,6 +877,8 @@ def run_cli(args):
             elif args.rgb_color:
                 c = parse_hex_color(args.rgb_color)
                 dev.set_24_zones_stream([c] * 24)
+            if args.macro_delay is not None:
+                dev.set_typer_speed(args.macro_delay, save=args.save)
             print("Configuration applied" + (" and saved to EEPROM." if args.save else " (live in RAM; press Fn+S or pass --save to persist)."))
         elif args.action == "save":
             dev.save_flash()
@@ -846,6 +941,44 @@ def run_cli(args):
             slot_idx = max(1, min(MACRO_SLOTS, int(args.macro_slot or 1))) - 1
             dev.play_macro(slot_idx)
             print(f"Playing Macro #{slot_idx+1}...")
+        elif args.action == "macro-speed":
+            dms = int(args.macro_delay if args.macro_delay is not None else TYPER_DELAY_DEFAULT_MS)
+            if not (TYPER_DELAY_MIN_MS <= dms <= TYPER_DELAY_MAX_MS):
+                raise ValueError(f"--macro-delay must be {TYPER_DELAY_MIN_MS}..{TYPER_DELAY_MAX_MS} ms")
+            dev.set_typer_speed(dms, save=args.save)
+            print(f"Macro & text-streamer speed set to {dms} ms/phase" + (" (saved to EEPROM)." if args.save else "."))
+        elif args.action == "keymap-dump":
+            for s, fa, mod, kc, fc in dev.read_keymap():
+                if s == 105 or fa or mod or kc or fc:
+                    bl = "FN (Hardware Layer)" if s == 105 else key_label(mod, kc)
+                    fl = "-" if s == 105 else format_fn_binding(fa, fc)
+                    print(f"Slot {s:3d}: {fa:02X} {mod:02X} {kc:02X} {fc:02X} | Base={bl:<16} | Fn={fl}")
+        elif args.action in ("keymap-set", "keymap-set-fn"):
+            raw_s = (args.km_slot or "").strip()
+            if not raw_s:
+                raise ValueError("Pass --km-slot <0..125|KEY_NAME>")
+            if raw_s.isdigit():
+                s_num = int(raw_s)
+            else:
+                km, kc = parse_key_name(raw_s)
+                hits = [s for s, _, m, c, _ in dev.read_keymap() if s != 105 and m == km and c == kc]
+                if not hits:
+                    raise ValueError(f"Key '{raw_s}' not found in live keymap")
+                s_num = hits[0]
+            if s_num < 0 or s_num >= 126 or s_num == 105:
+                raise ValueError(f"Invalid mutable matrix slot {s_num}")
+            if args.action == "keymap-set":
+                tmod, tcode = parse_key_name(args.km_target or "ESC")
+                dev.write_key(s_num, tmod, tcode)
+                if args.save:
+                    dev.save_flash()
+                print(f"Remapped Base slot {s_num} -> {key_label(tmod, tcode)}" + (" (saved)." if args.save else "."))
+            else:
+                fattr, fcode = parse_fn_target(args.fn_target or "DEFAULT")
+                dev.write_fn_key(s_num, fattr, fcode)
+                if args.save:
+                    dev.save_flash()
+                print(f"Remapped Fn-layer slot {s_num} -> {format_fn_binding(fattr, fcode)}" + (" (saved)." if args.save else "."))
 
 
 # ============================================================================
@@ -857,8 +990,8 @@ def launch_tkinter_gui():
     from tkinter import ttk, messagebox
 
     root = tk.Tk()
-    root.title("Chimera KM7 GPLv3 v2.4 Configurator (1000Hz • RGB • Keep-Awake • Lock • 10 Macros)")
-    root.geometry("760x820")
+    root.title("Chimera KM7 GPLv3 v2.5.0 Configurator (1000Hz • Reactive RGB • Dual-Layer Fn • 10 Macros)")
+    root.geometry("780x860")
 
     status_var = tk.StringVar(value="Connecting to Chimera KM7 (3402:0301)...")
 
@@ -884,6 +1017,8 @@ def launch_tkinter_gui():
 
     km_slot_var    = tk.StringVar(value="114: CAPSLOCK")
     km_target_var  = tk.StringVar(value="ESC")
+    km_fn_var      = tk.StringVar(value="DEFAULT")
+    typer_spd_var  = tk.IntVar(value=2)
     slot_items     = []
 
     def with_dev(fn):
@@ -903,6 +1038,7 @@ def launch_tkinter_gui():
             rgb_br_var.set(info["brightness"])
             rgb_spd_var.set(info["speed"])
             rgb_col_var.set(f"{info['color'][0]:02X}{info['color'][1]:02X}{info['color'][2]:02X}")
+            typer_spd_var.set(info["typer_delay_ms"])
 
             m_en_var.set(ka["mouse_en"])
             m_boot_var.set(ka["boot_demo"])
@@ -921,8 +1057,8 @@ def launch_tkinter_gui():
             slots = d.read_keymap()
             slot_items.clear()
             for s, fl, mod, code, aux in slots:
-                if s != 105 and (mod or code):
-                    slot_items.append(f"{s}: {key_label(mod, code)}")
+                if s != 105 and (mod or code or fl or aux):
+                    slot_items.append(f"{s}: {key_label(mod, code)} [Fn:{format_fn_binding(fl, aux)}]")
             if slot_items:
                 slot_cb["values"] = slot_items
                 km_slot_var.set(slot_items[0])
@@ -1016,14 +1152,14 @@ def launch_tkinter_gui():
     ttk.Button(bf_ka, text="Test Mouse Pulse", command=lambda: with_dev(lambda d: d.trigger_keepawake(KA_TRIGGER_MOUSE_PULSE))).pack(side="left", padx=4)
     ttk.Button(bf_ka, text="Test NumLock Flash", command=lambda: with_dev(lambda d: d.trigger_keepawake(KA_TRIGGER_NUMLOCK_PULSE))).pack(side="left", padx=4)
 
-    # 3. Keymap Frame
-    f_km = ttk.LabelFrame(root, text="Live Keymap Remapping")
+    # 3. Keymap Frame (Base + Secondary Fn Layer)
+    f_km = ttk.LabelFrame(root, text="Live Dual-Layer Keymap Remapping (Base & Programmable Fn Layer)")
     f_km.pack(fill="x", padx=10, pady=6)
     ttk.Label(f_km, text="Matrix Slot:").grid(row=0, column=0, **pad)
-    slot_cb = ttk.Combobox(f_km, textvariable=km_slot_var, state="readonly", width=22)
+    slot_cb = ttk.Combobox(f_km, textvariable=km_slot_var, state="readonly", width=28)
     slot_cb.grid(row=0, column=1, **pad)
-    ttk.Label(f_km, text="New Key:").grid(row=0, column=2, **pad)
-    ttk.Combobox(f_km, textvariable=km_target_var, values=[k[0] for k in KEY_TABLE], state="readonly", width=16).grid(row=0, column=3, **pad)
+    ttk.Label(f_km, text="Base Key:").grid(row=0, column=2, **pad)
+    ttk.Combobox(f_km, textvariable=km_target_var, values=[k[0] for k in KEY_TABLE], state="readonly", width=14).grid(row=0, column=3, **pad)
 
     def do_remap():
         slot_num = int(km_slot_var.get().split(":")[0])
@@ -1031,10 +1167,22 @@ def launch_tkinter_gui():
         with_dev(lambda d: d.write_key(slot_num, mod, code))
         refresh_all()
 
-    ttk.Button(f_km, text="Remap Key", command=do_remap).grid(row=0, column=4, **pad)
+    ttk.Button(f_km, text="Remap Base", command=do_remap).grid(row=0, column=4, **pad)
+
+    fn_presets = ["DEFAULT", "NONE"] + CONSUMER_NAMES + ["LCTRL+C", "LCTRL+V", "LCTRL+Z", "LCTRL+LSHIFT+ESC"] + [k[0] for k in KEY_TABLE if k[2]]
+    ttk.Label(f_km, text="Fn Layer (Media / MOD+KEY):").grid(row=1, column=0, columnspan=2, sticky="w", **pad)
+    ttk.Combobox(f_km, textvariable=km_fn_var, values=fn_presets, width=24).grid(row=1, column=2, columnspan=2, sticky="ew", **pad)
+
+    def do_remap_fn():
+        slot_num = int(km_slot_var.get().split(":")[0])
+        fa, fc = parse_fn_target(km_fn_var.get())
+        with_dev(lambda d: d.write_fn_key(slot_num, fa, fc))
+        refresh_all()
+
+    ttk.Button(f_km, text="Remap Fn Layer", command=do_remap_fn).grid(row=1, column=4, **pad)
 
     # 3b. Keyboard Password Lock & 10-Slot Fn+Key Text Macro Frame
-    f_sec = ttk.LabelFrame(root, text="v2.4 Keyboard Password Lock & 10-Slot Fn+Key Text Macros")
+    f_sec = ttk.LabelFrame(root, text="v2.5 Keyboard Password Lock, 10-Slot Fn+Key Text Macros & Stream Speed")
     f_sec.pack(fill="x", padx=10, pady=6)
     lk_slot_var = tk.StringVar(value="NONE")
     lk_fn_var   = tk.BooleanVar(value=False)
@@ -1087,6 +1235,11 @@ def launch_tkinter_gui():
         refresh_all()
     )).pack(side="left", padx=2)
     ttk.Button(mb_box, text="Play", command=lambda: with_dev(lambda d: d.play_macro(mc_idx_var.get() - 1))).pack(side="left", padx=2)
+
+    ttk.Label(f_sec, text="Macro Speed (1-20 ms):").grid(row=2, column=0, columnspan=2, sticky="w", **pad)
+    ttk.Spinbox(f_sec, from_=1, to=20, textvariable=typer_spd_var, width=5).grid(row=2, column=2, sticky="w", **pad)
+    ttk.Label(f_sec, text="(1ms=Fast 1000Hz • 5-20ms=KVM/RDP)").grid(row=2, column=3, columnspan=2, sticky="w", **pad)
+    ttk.Button(f_sec, text="Set Speed", command=lambda: (with_dev(lambda d: d.set_typer_speed(typer_spd_var.get())), refresh_all())).grid(row=2, column=5, sticky="w", **pad)
 
     # 4. Bottom EEPROM Save / Reload / Typer Controls
     f_bot = ttk.Frame(root)
@@ -1556,7 +1709,8 @@ def main():
         p.add_argument("action", choices=[
             "info", "demo", "pulse-mouse", "pulse-numlock", "type-config", "type-guide",
             "set", "save", "reload", "reset",
-            "lock-set", "lock-now", "macro-list", "macro-set", "macro-clear", "macro-play",
+            "lock-set", "lock-now", "macro-list", "macro-set", "macro-clear", "macro-play", "macro-speed",
+            "keymap-dump", "keymap-set", "keymap-set-fn",
         ])
         p.add_argument("--mouse", choices=["on", "off"])
         p.add_argument("--boot-demo", choices=["on", "off"])
@@ -1578,6 +1732,10 @@ def main():
         p.add_argument("--macro-slot", type=int)
         p.add_argument("--macro-key")
         p.add_argument("--macro-text")
+        p.add_argument("--macro-delay", type=int)
+        p.add_argument("--km-slot")
+        p.add_argument("--km-target")
+        p.add_argument("--fn-target")
         p.add_argument("--save", action="store_true")
         run_cli(p.parse_args(cli_argv))
         return

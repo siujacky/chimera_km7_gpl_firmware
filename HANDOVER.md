@@ -2,7 +2,7 @@
 
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
-This document is the complete **engineering handover, silicon hardware map, reverse-engineering reference, and hard-won lessons-learned playbook** for the **iBUYPOWER Chimera KM7** open-source GPLv3 firmware (`v2.4.1`) and host tooling (`WebHID Studio`, `chimera-km7-ctl`, `chimera_km7_ui.py`).
+This document is the complete **engineering handover, silicon hardware map, reverse-engineering reference, and hard-won lessons-learned playbook** for the **iBUYPOWER Chimera KM7** open-source GPLv3 firmware (`v2.5.0`) and host tooling (`WebHID Studio`, `chimera-km7-ctl`, `chimera_km7_ui.py`).
 
 It is written specifically so that **the next AI agent or human firmware engineer** can pick up this repository cold and safely modify, verify, flash, and release new firmware **without bricking the keyboard, corrupting 8051 ISR RAM, breaking clean-room GPLv3 licensing, or tripping SDCC compiler traps**.
 
@@ -27,22 +27,22 @@ It is written specifically so that **the next AI agent or human firmware enginee
 | Path | Role |
 | :--- | :--- |
 | `firmware/sh68f903a.h` | Clean-room SFR, GPIO bit, Timer2, SSP Flash, and USB SIE XRAM (`0x1100..0x11BF`) definitions for **Sino Wealth `SH68F903A` (`BYK903`)** |
-| `firmware/protocol.h` | Shared C header (`SDCC` + `GCC`) defining USB VID:PID (`3402:0301`), HID Report IDs (`0x01..0x08`), and Vendor Report `0x08` opcodes (`0xA0..0xD4`) |
-| `firmware/main.c` | Custom `__sdcc_external_startup()`, 24 MHz PLL init, `check_boot_escape_hatch()`, `1,000.0 Hz` Timer2 tick, `151 µs` 21-col scan, 0-tick eager 5 ms debounce, `Fn`-layer latch, and NKRO/6KRO report builder |
+| `firmware/protocol.h` | Shared C header (`SDCC` + `GCC`) defining USB VID:PID (`3402:0301`), HID Report IDs (`0x01..0x08`), and Vendor Report `0x08` opcodes (`0xA0..0xD5`) |
+| `firmware/main.c` | Custom `__sdcc_external_startup()`, 24 MHz PLL init, `check_boot_escape_hatch()`, `1,000.0 Hz` Timer2 tick, `151 µs` 21-col scan, 0-tick eager 5 ms debounce, 4-tier programmable `Fn`-layer dispatch (`s_col_fn_active`), and NKRO/6KRO report builder |
 | `firmware/usb.c` / `usb.h` | Interrupt-driven EP0/EP1/EP2 USB HID stack, composite descriptors, locked-state `[0x05, 0x75]` ISP firewall, and zero-`DSEG` `handle_vendor08_rx_isr()` / `build_vendor08_tx()` |
-| `firmware/rgb.c` / `rgb.h` | Split-phase `50 Hz` (`ms 19` math / `ms 20` cycle-accurate 24 MHz 1T `P5.2` assembly bit-bang) 24-zone WS2812B engine + 1-arg `rgb_banner()` feedback overlays |
-| `firmware/keymap.c` / `keymap.h` | Complete 21×6 (`126`-slot) default Chimera KM7 matrix map + bounded `ssp_erase_sector()` / `ssp_write_byte()` (`0x6200..0x6DFF` only) |
-| `firmware/nvm.c` / `nvm.h` | Explicit `Fn + S` persistence manager & 32-slot wear-leveled settings journal (`0x6600..0x69FF`) with atomic `EA = 0` `g_nvm_dirty` snapshot |
+| `firmware/rgb.c` / `rgb.h` | Split-phase `50 Hz` (`ms 19` math / `ms 20` cycle-accurate 24 MHz 1T `P5.2` assembly bit-bang) 24-zone WS2812B engine + per-key reactive **Ripple** & **Thermal Heatmap** (`k_slot_to_zone[126]`) + 1-arg `rgb_banner()` overlays |
+| `firmware/keymap.c` / `keymap.h` | Complete 21×6 (`126`-slot) dual-layer Base + Programmable `Fn` keymap (`"K2"` marker, 16 Consumer usages, seamless `"KM"` migration) + bounded `ssp_erase_sector()` / `ssp_write_byte()` (`0x6200..0x6DFF` only) |
+| `firmware/nvm.c` / `nvm.h` | Explicit `Fn + S` persistence manager & 32-slot wear-leveled settings journal (`0x6600..0x69FF`, packing `g_typer_delay_ms` in byte `29` bits `2..7`) with atomic `EA = 0` `g_nvm_dirty` snapshot |
 | `firmware/security.c` / `security.h` | Persistent Keyboard Password Lock (`1..16` keys, write-only Vault @ `0x6C80`), custom Lock Key, Numpad canonicalization, 3-LED `~4 Hz` warning blink, and constant-time unlock check |
 | `firmware/macro.c` / `macro.h` | 10-slot `Fn + Key` Text Macro onboard recorder (`Fn + Tab`) and 2-sector Flash storage (`0x6200..0x65FF`, up to `96` ASCII chars per slot) |
-| `firmware/typer.c` / `typer.h` | `1,000 Hz` Caps-Lock-aware ASCII-to-HID text streamer (`Fn + P` live config, `Fn + H` quick guide, and `Fn + Key` macro playback) |
+| `firmware/typer.c` / `typer.h` | Adjustable `1..20 ms` (`1,000 Hz` fast stream to `20 ms` KVM compatibility, `Fn + 8/9`, `0xD5`) Caps-Lock-aware ASCII-to-HID text streamer (`Fn + P` live config, `Fn + H` quick guide, and `Fn + Key` macro playback) |
 | `cli/chimera-km7-ctl.c` | Zero-dependency native Linux `hidraw` C11 CLI (`-Wall -Wextra -Werror`) |
 | `gui/chimera_km7_ui.py` | Zero-dependency cross-platform Python GUI (`Tkinter`), CLI (`--cli`), and localhost WebHID/Linux `sinowisp` ISP bridge (`--web`, CSRF-hardened) |
 | `readme.html` | Interactive Single-File WebHID Configurator, 104-Key Visual Map, Keymap Inspector, and Browser ISP Flasher (embeds Base64 `28,672 B` firmware + WebCrypto SHA-256 check) |
 | `releases/chimera_km7_webhid_studio.html` | Auto-generated standalone mirror of `readme.html` published to GitHub Releases & GitHub Pages |
 | `tools/make_image.py` | Builds `28,672 B` ISP `.bin`/`.hex` + `32,768 B` simulator `.bin`/`.hex` (with clean-room 15-byte open sim bootloader stub when `STOCK_BL=-`) and runs static binary safety assertions |
 | `tools/embed_firmware_html.py` | Embeds `build/chimera_km7_gpl_isp.bin` (Base64 + SHA-256) into `readme.html` and syncs `releases/` |
-| `tools/sim_verify.py` | Pre-flash gate: static `.map` zero-`__gptr*` check, static `.asm` disjoint ISR call-graph audit, and 6 `ucsim_51` tests (cold boot, `Esc` ISP recovery, cycle benchmark + 0-tick debounce, 3-LED lock blink, runtime ISP, and locked ISP firewall + Numpad PIN unlock) |
+| `tools/sim_verify.py` | Pre-flash gate: static `.map` zero-`__gptr*` check, static `.asm` disjoint ISR call-graph audit, and 7 `ucsim_51` tests (cold boot, `Esc` ISP recovery, cycle benchmark + 0-tick debounce, 3-LED lock blink, runtime ISP, locked ISP firewall + Numpad PIN unlock, and `v2.5` reactive Heatmap + dual-layer `Fn` + macro speed) |
 | `udev/62-sinowealth-isp.rules` | Linux `uaccess` udev rules for rootless WebHID, Python UI, and C CLI access (`3402:0301` & `0603:1020`) |
 
 ---
@@ -77,8 +77,8 @@ flowchart LR
 | `0x0000..0x61FF` | `0x00..0x30` | `25,088 B` | `0x00` | **Application Code & `__code` Constants** (`v2.4.1` uses `24,323 B` on SDCC 4.6 / `24,869 B` on SDCC 4.2).Note: ISP bootloader rewrites `0x0000..0x0002` on flash and copies original `LJMP` to `0x6FFB..0x6FFD`. |
 | `0x6200..0x63FF` | `0x31` | `512 B` | `0x00` | **Text Macro Bank 0** — Header `4D 35 00 <chk>` + Slots `0..4` (`5 × 98 B = 490 B`). |
 | `0x6400..0x65FF` | `0x32` | `512 B` | `0x00` | **Text Macro Bank 1** — Header `4D 35 05 <chk>` + Slots `5..9` (`5 × 98 B = 490 B`). |
-| `0x6600..0x69FF` | `0x33..0x34` | `1,024 B` | `0x00` | **Wear-Leveled Settings Journal** — `32 × 32 B` append-only slots (`A5 5A <seq> ... <chk>`): RGB config, Win-Lock/WASD, Keep-Awake struct (`15 B`), `edit_zone`, `lock_slot ^ 0xFF`, `lock_use_fn`, and persistent `locked` bit. |
-| `0x6A00..0x6BFF` | `0x35` | `512 B` | Preloaded | **126-Slot Matrix Keymap** — `128 × 4 B` (`[flags, mod_mask, hid_code, aux]`; slot `127` magic `A5 5A 4B 4D`). Pre-populated at build time from `k_default_keymap` in `firmware/keymap.c`. |
+| `0x6600..0x69FF` | `0x33..0x34` | `1,024 B` | `0x00` | **Wear-Leveled Settings Journal** — `32 × 32 B` append-only slots (`A5 5A <seq> ... <chk>`): RGB config, Win-Lock/WASD, Keep-Awake struct (`15 B`), `edit_zone`, `lock_slot ^ 0xFF`, `lock_use_fn | (typer_delay_ms << 2)`, and persistent `locked` bit. |
+| `0x6A00..0x6BFF` | `0x35` | `512 B` | Preloaded | **126-Slot Dual-Layer Matrix Keymap** — `128 × 4 B` (`[fn_attr, base_mod, base_code, fn_code]`; slot `127` magic `A5 5A 4B 32` `"K2"` with automatic migration from `v2.4` `"KM"`). Pre-populated at build time from `k_default_keymap` in `firmware/keymap.c` (including `F1..F12` consumer media bindings). |
 | `0x6C00..0x6DFF` | `0x36` | `512 B` | `0x00` | **Co-Managed Sector `0x36`:**<br>• `0x6C00..0x6C77`: 24-Zone Custom RGB Palette (`0xAA`, header `A5 5A` @ `+16`, `24 × 3 B` @ `+32`)<br>• `0x6C80..0x6C93`: **Write-Only Password Vault** (`50 57 <len> <chk> <kc0..kc15>`) |
 | `0x6E00..0x6FFF` | `0x37` | `512 B` | `0x00` | **Bootloader-Managed Relocation Sector — DO NOT ERASE OR WRITE AT RUNTIME!** Contains relocated app `LJMP` at `0x6FFB..0x6FFD` written by `sinowisp` / ISP bootloader. |
 | `0x7000..0x7FFF` | Hardware-Protected | `4,096 B` | Factory ROM | **Sino Wealth USB HID ISP Bootloader (`0603:1020`)**; software entry point **`0x7B00`** (`A = 0x5A`, `B = 0xA5`; lands at `0x7B0A` on valid key, warm-resets to `0x7000` on wrong key). |
@@ -214,7 +214,7 @@ Before pushing a `v*` release tag, always verify inside Ubuntu 24.04 so GitHub A
 ```bash
 podman run --rm -e DEBIAN_FRONTEND=noninteractive -v "$(pwd)":/src:ro docker.io/library/ubuntu:24.04 bash -lc '
   set -e
-  apt-get update -qq && apt-get install -y -qq sdcc sdcc-ucsim gcc make python3 >/dev/null
+  apt-get update -qq && apt-get install -y -qq --no-install-recommends sdcc sdcc-ucsim gcc libc6-dev make python3 >/dev/null
   cp -a /src /tmp/gpl && cd /tmp/gpl && rm -rf build
   make -j"$(nproc)" all STOCK_BL=- && make check STOCK_BL=-
 ' </dev/null
@@ -257,13 +257,13 @@ make flash
 
 ---
 
-## 5. Ideas & Headroom for Future Releases (`v2.5+`)
+## 5. `v2.5.0` Architecture Notes & Future Headroom
 
-- **Current Resource Headroom (`v2.4.1`):**
-  - **Code Flash (`0x0000..0x61FF`):** `~716 B` free on SDCC 4.6.0 (`~172 B` free on Ubuntu 24.04 SDCC 4.2.0 — if adding major new features in `v2.5+`, either install upstream SDCC `4.4+` tarball in `.github/workflows/release.yml` to unlock the extra `~550 B` in CI, or compress `k_quick_guide[]` in `firmware/typer.c` with a 6-bit dictionary/token table for another `~300 B`).
-  - **Internal Stack (`IRAM`):** `118–119 B` dedicated hardware stack (`0x89..0xFF`).
-  - **External RAM (`XRAM`):** `1,238 B` free (`2,858 / 4,096 B` used).
-- **Candidate Future Enhancements:**
-  - Per-key reactive RGB typing effects (ripple / heatmap mapped from `slot -> zone` lookup table in `__code`).
-  - Secondary programmable `Fn` keymap layer in XRAM/Flash (currently `k_default_keymap` stores base layer + hardcoded media/admin `Fn` bindings in `main.c`).
-  - Adjustable macro inter-key typing speed (`1 ms` fast stream vs `5..20 ms` legacy remote-desktop/KVM compatibility mode).
+- **Lessons Added in `v2.5.0`:**
+  1. **Non-Linear PCB Column Routing vs Physical RGB Zones:** Electrical columns `0..20` do **not** run left-to-right across the keyboard chassis (e.g., `Caps Lock` Slot `114` is Col 19 `P6.1` at left edge `Z00`, while `Right Shift` Slot `3` is Col 0 `P1.4` at `Z14`). Reactive per-key lighting must map `slot -> zone` through `k_slot_to_zone[126]` in `__code`, and suppress `rgb_notify_keypress()` while locked or recording passwords to prevent visual side-channel leaks.
+  2. **Avoid `%` with `1u` on SDCC `mcs51`:** Writing `(u8 + 1u) % N` promotes `u8` to 16-bit `unsigned int` (because `1u` is 16-bit), pulling SDCC's `__moduint` division library (`~240 B`) into ROM! Simple wrap comparisons (`if (++x >= N) x = 0;`) link **zero** `__div*` / `__mod*` helpers.
+  3. **`tools/make_image.py` Keymap Regex Invariant:** `parse_keymap_from_c()` parses `k_default_keymap` using literal `0x([0-9A-Fa-f]{2})u?` 4-tuples (`128` entries). Always write hex literals (e.g. `{ 0xFEu, 0x00u, 0x3Au, 0x01u }`), never symbolic `#define` names, inside `k_default_keymap` in `firmware/keymap.c`.
+- **Current Resource Headroom (`v2.5.0`):**
+  - **Code Flash (`0x0000..0x61FF`):** Fits within `< 0x6200` (`25,088 B`) on both `SDCC 4.6.0` and Ubuntu 24.04 `SDCC 4.2.0` (`0` `__gptr*`, `0` `__div*`/`__mod*`). If adding major features in `v2.6+`, either install upstream SDCC `4.4+` in `.github/workflows/release.yml` (`+550 B` headroom) or dictionary-compress `k_quick_guide[]` (`+250 B`).
+  - **Internal Stack (`IRAM`):** `114 B` dedicated hardware stack.
+  - **External RAM (`XRAM`):** `1,199 B` free (`2,897 / 4,096 B` used; dual-layer `Fn` keymap reused existing `kp[0]`/`kp[3]` bytes for `0 B` extra XRAM & `0 B` extra Flash sectors!).

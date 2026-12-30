@@ -23,12 +23,12 @@
 #include "nvm.h"
 #include "security.h"
 #include "macro.h"
+#include "typer.h"
 
 volatile __data  uint8_t g_usb_configured;
 volatile __data  uint8_t g_usb_boot_protocol;
 volatile __data  uint8_t g_usb_leds;
 volatile __data  uint8_t g_usb_isp_requested;
-volatile __xdata uint8_t g_usb_rgb_dirty;
 volatile __xdata uint8_t g_usb_rgb_flush_now;
 volatile __xdata uint8_t g_usb_ka_cfg_updated;
 volatile __xdata uint8_t g_usb_flash_op;
@@ -99,7 +99,7 @@ static const __code uint8_t k_dev_desc[18] = {
     8u,                       /* bMaxPacketSize0 = 8 */
     (uint8_t)(CHIMERA_VID & 0xFFu), (uint8_t)(CHIMERA_VID >> 8),
     (uint8_t)(CHIMERA_PID & 0xFFu), (uint8_t)(CHIMERA_PID >> 8),
-    0x41u, 0x02u,             /* bcdDevice 2.41 (1000Hz Eager + Lock + 10 Text Macros + Hardened) */
+    0x50u, 0x02u,             /* bcdDevice 2.50 (Reactive RGB + Programmable Fn Layer + Macro Speed) */
     1u, 2u, 3u,
     1u
 };
@@ -120,10 +120,10 @@ static const __code uint8_t k_str1[] = {
     22u, 0x03u, 'C',0,'h',0,'i',0,'m',0,'e',0,'r',0,'a',0,'G',0,'P',0,'L',0
 };
 static const __code uint8_t k_str2[] = {
-    32u, 0x03u, 'C',0,'h',0,'i',0,'m',0,'e',0,'r',0,'a',0,' ',0,'K',0,'M',0,'7',0,' ',0,'G',0,'P',0,'L',0
+    24u, 0x03u, 'C',0,'h',0,'i',0,'m',0,'e',0,'r',0,'a',0,' ',0,'K',0,'M',0,'7',0
 };
 static const __code uint8_t k_str3[] = {
-    32u, 0x03u, 'G',0,'P',0,'L',0,'v',0,'3',0,'-',0,'S',0,'H',0,'6',0,'8',0,'F',0,'9',0,'0',0,'3',0,'A',0
+    22u, 0x03u, 'G',0,'P',0,'L',0,'v',0,'3',0,'-',0,'9',0,'0',0,'3',0,'A',0
 };
 
 /* EP0 Control State Machine */
@@ -202,7 +202,7 @@ static void ep0_send_next_chunk(void)
     s_in_done = (n < EP0_BUF_SIZE) || (s_in_left == 0u && s_in_exact_wlen);
 }
 
-static void ep0_start_in_code(const __code uint8_t *ptr, uint16_t len, uint16_t wlen)
+static void ep0_start_in(uint8_t from_xdata, uint16_t len, uint16_t wlen)
 {
     if (wlen == 0u) {
         ep0_ack_status_in();
@@ -211,26 +211,7 @@ static void ep0_start_in_code(const __code uint8_t *ptr, uint16_t len, uint16_t 
     if (len > wlen) {
         len = wlen;
     }
-    s_in_from_xdata = 0u;
-    s_in_code_ptr   = ptr;
-    s_in_left       = len;
-    s_in_exact_wlen = (len == wlen) ? 1u : 0u;
-    s_in_done       = 0u;
-    s_ep0_stage     = EP0_DATA_IN;
-    EP0CON |= EPCON_OEPRDY;
-    ep0_send_next_chunk();
-}
-
-static void ep0_start_in_xdata(uint16_t len, uint16_t wlen)
-{
-    if (wlen == 0u) {
-        ep0_ack_status_in();
-        return;
-    }
-    if (len > wlen) {
-        len = wlen;
-    }
-    s_in_from_xdata = 1u;
+    s_in_from_xdata = from_xdata;
     s_in_xdata_off  = 0u;
     s_in_left       = len;
     s_in_exact_wlen = (len == wlen) ? 1u : 0u;
@@ -306,19 +287,16 @@ static void build_vendor08_tx(void)
     if (s_query_cmd == CMD08_GPL_READ_ZONES) {
         uint8_t z = s_query_arg;
         uint8_t count = 0u;
+        const __xdata uint8_t *rp = s_query_arg2 ? g_custom_r : g_zone_r;
+        const __xdata uint8_t *gp = s_query_arg2 ? g_custom_g : g_zone_g;
+        const __xdata uint8_t *bp = s_query_arg2 ? g_custom_b : g_zone_b;
         __xdata uint8_t *dst = &s_ep0_tx_buf[4];
         s_ep0_tx_buf[1] = CMD08_GPL_READ_ZONES;
         s_ep0_tx_buf[2] = z;
         while (count < 9u && z < CHIMERA_RGB_ZONES) {
-            if (s_query_arg2) {
-                *dst++ = g_custom_r[z];
-                *dst++ = g_custom_g[z];
-                *dst++ = g_custom_b[z];
-            } else {
-                *dst++ = g_zone_r[z];
-                *dst++ = g_zone_g[z];
-                *dst++ = g_zone_b[z];
-            }
+            *dst++ = rp[z];
+            *dst++ = gp[z];
+            *dst++ = bp[z];
             z++;
             count++;
         }
@@ -344,6 +322,7 @@ static void build_vendor08_tx(void)
             s_ep0_tx_buf[8u + i]  = mp->trigger_kc;
             s_ep0_tx_buf[18u + i] = mp->len;
         }
+        s_ep0_tx_buf[28] = g_typer_delay_ms;
         s_query_cmd = 0u;
         return;
     }
@@ -375,42 +354,38 @@ static void build_vendor08_tx(void)
         return;
     }
 
-    /* Default GET_REPORT(0x08): Stock-compatible Chimera KM7 ID + GPLv3 v2.4 telemetry */
-    s_ep0_tx_buf[1]  = CHIMERA_SIG_BYTE1;
-    s_ep0_tx_buf[2]  = CHIMERA_SIG_BYTE2;
-    s_ep0_tx_buf[3]  = CHIMERA_RGB_ZONES;
-    s_ep0_tx_buf[4]  = CHIMERA_FW_VER_MAJOR;
-    s_ep0_tx_buf[5]  = CHIMERA_FW_VER_MINOR;
-    s_ep0_tx_buf[6]  = g_rgb_cfg.mode;
-    s_ep0_tx_buf[7]  = g_rgb_cfg.brightness;
-    s_ep0_tx_buf[8]  = g_rgb_cfg.speed;
-    s_ep0_tx_buf[9]  = g_rgb_cfg.color_idx;
-    s_ep0_tx_buf[10] = g_rgb_cfg.static_r;
-    s_ep0_tx_buf[11] = g_rgb_cfg.static_g;
-    s_ep0_tx_buf[12] = g_rgb_cfg.static_b;
+    /* Default GET_REPORT(0x08): Stock-compatible Chimera KM7 ID + GPLv3 v2.5 telemetry */
     {
+        static const __code uint8_t k_hdr5[5] = {
+            CHIMERA_SIG_BYTE1, CHIMERA_SIG_BYTE2, CHIMERA_RGB_ZONES,
+            CHIMERA_FW_VER_MAJOR, CHIMERA_FW_VER_MINOR
+        };
+        static const __code char k_tag5[5] = { 'G', 'P', 'L', 'v', '3' };
         uint8_t st_flags = g_status_flags;
         if (g_usb_locks_req & 0x80u) {
             st_flags = (uint8_t)((st_flags & (uint8_t)~(STATUS_FLAG_WIN_LOCK | STATUS_FLAG_WASD_SWAP)) |
                                  (g_usb_locks_req & (uint8_t)(STATUS_FLAG_WIN_LOCK | STATUS_FLAG_WASD_SWAP)));
         }
+        for (i = 0u; i < 5u; i++) {
+            s_ep0_tx_buf[1u + i]  = k_hdr5[i];
+            s_ep0_tx_buf[14u + i] = (uint8_t)k_tag5[i];
+        }
+        for (i = 0u; i < 7u; i++) {
+            s_ep0_tx_buf[6u + i] = (&g_rgb_cfg.mode)[i];
+        }
         s_ep0_tx_buf[13] = (uint8_t)(st_flags | STATUS_FLAG_GPL_FIRMWARE |
                                      (g_rgb_cfg.muted ? STATUS_FLAG_LED_MUTED : 0u) |
                                      (g_nvm_dirty ? STATUS_FLAG_NVM_DIRTY : 0u) |
                                      (g_kbd_locked ? STATUS_FLAG_KBD_LOCKED : 0u));
+        s_ep0_tx_buf[19] = g_nvm_save_gen;
+        s_ep0_tx_buf[20] = g_nvm_dirty;
+        s_ep0_tx_buf[21] = g_rgb_edit_zone;
+        s_ep0_tx_buf[22] = g_sec_lock_slot;
+        s_ep0_tx_buf[23] = g_sec_pwd_len;
+        s_ep0_tx_buf[24] = g_macro_used_count;
+        s_ep0_tx_buf[25] = g_sec_lock_use_fn ? 1u : 0u;
+        s_ep0_tx_buf[26] = g_typer_delay_ms;
     }
-    s_ep0_tx_buf[14] = 'G';
-    s_ep0_tx_buf[15] = 'P';
-    s_ep0_tx_buf[16] = 'L';
-    s_ep0_tx_buf[17] = 'v';
-    s_ep0_tx_buf[18] = '3';
-    s_ep0_tx_buf[19] = g_nvm_save_gen;
-    s_ep0_tx_buf[20] = g_nvm_dirty;
-    s_ep0_tx_buf[21] = g_rgb_edit_zone;
-    s_ep0_tx_buf[22] = g_sec_lock_slot;
-    s_ep0_tx_buf[23] = g_sec_pwd_len;
-    s_ep0_tx_buf[24] = g_macro_used_count;
-    s_ep0_tx_buf[25] = g_sec_lock_use_fn ? 1u : 0u;
 }
 
 /*
@@ -451,9 +426,7 @@ static void handle_vendor08_rx_isr(void)
         if (s_ep0_rx_buf[3] == 0u) {
             g_rgb_cfg.muted = 0u;
         }
-        g_nvm_dirty    |= NVM_DIRTY_SETTINGS;
-        g_usb_rgb_dirty = 1u;
-        return;
+        goto mark_rgb_dirty;
     }
 
     if (cmd == CMD08_STOCK_ZONE_STREAM && s_ep0_rx_buf[2] == CMD08_STOCK_ZONE_SUB) {
@@ -472,12 +445,11 @@ static void handle_vendor08_rx_isr(void)
             off = (uint8_t)(off + 3u);
             z++;
         }
-        g_nvm_dirty    |= (uint8_t)(NVM_DIRTY_SETTINGS | NVM_DIRTY_ZONES);
-        g_usb_rgb_dirty = 1u;
+        g_nvm_dirty |= NVM_DIRTY_ZONES;
         if (sub == 3u) {
-            g_usb_rgb_flush_now = 1u;
+            goto mark_rgb_flush;
         }
-        return;
+        goto mark_rgb_dirty;
     }
 
     if (cmd == CMD08_STOCK_REG_WRITE) {
@@ -486,9 +458,7 @@ static void handle_vendor08_rx_isr(void)
         } else if (s_ep0_rx_buf[2] == 0x0Bu && s_ep0_rx_buf[3] < RGB_PRESET_COLORS) {
             g_rgb_cfg.color_idx = s_ep0_rx_buf[3];
         }
-        g_nvm_dirty    |= NVM_DIRTY_SETTINGS;
-        g_usb_rgb_dirty = 1u;
-        return;
+        goto mark_rgb_dirty;
     }
 
     if (cmd == CMD08_GPL_SET_RGB) {
@@ -499,12 +469,9 @@ static void handle_vendor08_rx_isr(void)
         g_rgb_cfg.static_g = s_ep0_rx_buf[6];
         g_rgb_cfg.static_b = s_ep0_rx_buf[7];
         if (s_ep0_rx_buf[8] < RGB_PRESET_COLORS)   { g_rgb_cfg.color_idx  = s_ep0_rx_buf[8]; }
-        g_rgb_cfg.muted     = 0u;
-        g_nvm_dirty        |= NVM_DIRTY_SETTINGS;
-        g_usb_rgb_dirty     = 1u;
-        g_usb_rgb_flush_now = 1u;
+        g_rgb_cfg.muted = 0u;
         if (s_ep0_rx_buf[9]) { g_usb_flash_op = 1u; }
-        return;
+        goto mark_rgb_flush;
     }
 
     if (cmd == CMD08_GPL_SET_ZONE) {
@@ -522,10 +489,11 @@ static void handle_vendor08_rx_isr(void)
             g_custom_g[z] = s_ep0_rx_buf[4];
             g_custom_b[z] = s_ep0_rx_buf[5];
         }
-        g_nvm_dirty    |= (uint8_t)(NVM_DIRTY_SETTINGS | NVM_DIRTY_ZONES);
-        g_usb_rgb_dirty = 1u;
-        if (s_ep0_rx_buf[6]) { g_usb_rgb_flush_now = 1u; }
-        return;
+        g_nvm_dirty |= NVM_DIRTY_ZONES;
+        if (s_ep0_rx_buf[6]) {
+            goto mark_rgb_flush;
+        }
+        goto mark_rgb_dirty;
     }
 
     if (cmd == CMD08_GPL_SET_LOCKS) {
@@ -536,18 +504,33 @@ static void handle_vendor08_rx_isr(void)
         if (s_ep0_rx_buf[5] < CHIMERA_RGB_ZONES) {
             g_rgb_edit_zone = s_ep0_rx_buf[5];
         }
-        g_nvm_dirty        |= NVM_DIRTY_SETTINGS;
-        g_usb_rgb_dirty     = 1u;
-        g_usb_rgb_flush_now = 1u;
         if (s_ep0_rx_buf[6]) { g_usb_flash_op = 1u; }
-        return;
+        goto mark_rgb_flush;
     }
 
     if (cmd == CMD08_GPL_WRITE_KEY) {
         idx = s_ep0_rx_buf[2];
         if (idx < CHIMERA_KEYMAP_SLOTS && idx != CHIMERA_SLOT_FN) {
-            for (i = 0u; i < 4u; i++) {
-                g_keymap[idx][i] = s_ep0_rx_buf[3u + i];
+            sub = s_ep0_rx_buf[7];
+            if (sub == 0u) {
+                sub = KEY_LAYER_BASE;
+            }
+            if (sub & KEY_LAYER_FN) {
+                tk  = s_ep0_rx_buf[3];
+                tot = s_ep0_rx_buf[6];
+                if (tk == 0xFFu ||
+                    (tk == FN_ATTR_CONSUMER && (tot == 0u || tot > FN_CONSUMER_MAX))) {
+                    return;
+                }
+                if (tk == FN_ATTR_NONE) {
+                    tot = 0u;
+                }
+                g_keymap[idx][0] = tk;
+                g_keymap[idx][3] = tot;
+            }
+            if (sub & KEY_LAYER_BASE) {
+                g_keymap[idx][1] = s_ep0_rx_buf[4];
+                g_keymap[idx][2] = s_ep0_rx_buf[5];
             }
             g_nvm_dirty |= NVM_DIRTY_KEYMAP;
         }
@@ -616,23 +599,18 @@ static void handle_vendor08_rx_isr(void)
             if (off != 0u) {
                 return;
             }
+        } else if (MACRO_IS_RESERVED_KC(tk) || cnt == 0u ||
+                   off >= tot || (uint16_t)off + (uint16_t)cnt > (uint16_t)tot) {
+            return;
+        }
+        if (off == 0u) {
             ms->trigger_kc = 0u;
             ms->len        = 0u;
             for (i = 0u; i < MACRO_TEXT_MAX; i++) {
                 ms->text[i] = 0u;
             }
-        } else {
-            if (MACRO_IS_RESERVED_KC(tk) || cnt == 0u ||
-                off >= tot || (uint16_t)off + (uint16_t)cnt > (uint16_t)tot) {
-                return;
-            }
-            if (off == 0u) {
-                ms->trigger_kc = 0u;
-                ms->len        = 0u;
-                for (i = 0u; i < MACRO_TEXT_MAX; i++) {
-                    ms->text[i] = 0u;
-                }
-            }
+        }
+        if (tot != 0u && tk != 0u) {
             for (i = 0u; i < cnt; i++) {
                 ms->text[(uint8_t)(off + i)] = s_ep0_rx_buf[7u + i];
             }
@@ -667,6 +645,24 @@ static void handle_vendor08_rx_isr(void)
         }
         return;
     }
+
+    if (cmd == CMD08_GPL_SET_TYPER) {
+        sub = s_ep0_rx_buf[2];
+        if (sub >= TYPER_DELAY_MIN_MS && sub <= TYPER_DELAY_MAX_MS) {
+            g_typer_delay_ms = sub;
+            g_nvm_dirty |= NVM_DIRTY_SETTINGS;
+            if (s_ep0_rx_buf[3]) {
+                g_usb_flash_op = 1u;
+            }
+        }
+    }
+    return;
+
+mark_rgb_flush:
+    g_usb_rgb_flush_now = 1u;
+mark_rgb_dirty:
+    g_nvm_dirty |= NVM_DIRTY_SETTINGS;
+    g_rgb_dirty  = 1u;
 }
 
 static void handle_setup_packet(void)
@@ -680,6 +676,7 @@ static void handle_setup_packet(void)
     uint8_t req_type = (uint8_t)(bmReq & 0x60u);
     uint8_t recip    = (uint8_t)(bmReq & 0x1Fu);
     uint8_t dir_in   = (uint8_t)(bmReq & 0x80u);
+    uint8_t tx_len   = 0u;
 
     if (req_type == 0x00u) {
         switch (bReq) {
@@ -687,33 +684,26 @@ static void handle_setup_packet(void)
             if (dir_in) {
                 s_ep0_tx_buf[0] = 0u;
                 s_ep0_tx_buf[1] = 0u;
-                if (recip == 0x02u) {
-                    if ((wIdxL == 0x81u && (EP1CON & EPCON_IEPSTL)) ||
-                        (wIdxL == 0x82u && (EP2CON & EPCON_IEPSTL))) {
-                        s_ep0_tx_buf[0] = 1u;
-                    }
+                if (recip == 0x02u &&
+                    ((wIdxL == 0x81u && (EP1CON & EPCON_IEPSTL)) ||
+                     (wIdxL == 0x82u && (EP2CON & EPCON_IEPSTL)))) {
+                    s_ep0_tx_buf[0] = 1u;
                 }
-                ep0_start_in_xdata(2u, wLen);
-                return;
+                tx_len = 2u;
             }
             break;
 
         case 0x01u: /* CLEAR_FEATURE */
-            if (!dir_in) {
-                if (recip == 0x02u && wValL == 0u) {
-                    if (wIdxL == 0x81u)      { EP1CON &= (uint8_t)~(EPCON_IEPSTL | EPCON_IEPDTG); }
-                    else if (wIdxL == 0x82u) { EP2CON &= (uint8_t)~(EPCON_IEPSTL | EPCON_IEPDTG); }
-                }
-                ep0_ack_status_in();
-                return;
-            }
-            break;
-
         case 0x03u: /* SET_FEATURE */
             if (!dir_in) {
                 if (recip == 0x02u && wValL == 0u) {
-                    if (wIdxL == 0x81u)      { EP1CON |= EPCON_IEPSTL; }
-                    else if (wIdxL == 0x82u) { EP2CON |= EPCON_IEPSTL; }
+                    if (wIdxL == 0x81u) {
+                        EP1CON = (bReq == 0x01u) ? (uint8_t)(EP1CON & (uint8_t)~(EPCON_IEPSTL | EPCON_IEPDTG))
+                                                 : (uint8_t)(EP1CON | EPCON_IEPSTL);
+                    } else if (wIdxL == 0x82u) {
+                        EP2CON = (bReq == 0x01u) ? (uint8_t)(EP2CON & (uint8_t)~(EPCON_IEPSTL | EPCON_IEPDTG))
+                                                 : (uint8_t)(EP2CON | EPCON_IEPSTL);
+                    }
                 }
                 ep0_ack_status_in();
                 return;
@@ -731,21 +721,23 @@ static void handle_setup_packet(void)
 
         case 0x06u: /* GET_DESCRIPTOR */
             if (dir_in) {
-                if (wValH == 0x01u) { ep0_start_in_code(k_dev_desc, sizeof(k_dev_desc), wLen); return; }
-                if (wValH == 0x02u) { ep0_start_in_code(k_cfg_desc, sizeof(k_cfg_desc), wLen); return; }
-                if (wValH == 0x03u) {
-                    if (wValL == 0u) { ep0_start_in_code(k_str0, sizeof(k_str0), wLen); return; }
-                    if (wValL == 1u) { ep0_start_in_code(k_str1, sizeof(k_str1), wLen); return; }
-                    if (wValL == 2u) { ep0_start_in_code(k_str2, sizeof(k_str2), wLen); return; }
-                    if (wValL == 3u) { ep0_start_in_code(k_str3, sizeof(k_str3), wLen); return; }
+                static const __code uint8_t * const __code k_strs[4] = {
+                    k_str0, k_str1, k_str2, k_str3
+                };
+                const __code uint8_t *dp = 0;
+                uint8_t dlen = 0u;
+                if      (wValH == 0x01u) { dp = k_dev_desc; dlen = sizeof(k_dev_desc); }
+                else if (wValH == 0x02u) { dp = k_cfg_desc; dlen = sizeof(k_cfg_desc); }
+                else if (wValH == 0x03u && wValL < 4u) { dp = k_strs[wValL]; dlen = dp[0]; }
+                else if (wValH == 0x21u && wIdxL <= 1u) { dp = &k_cfg_desc[wIdxL ? 43u : 18u]; dlen = 9u; }
+                else if (wValH == 0x22u && wIdxL <= 1u) {
+                    dp   = wIdxL ? k_hid_desc_if1 : k_hid_desc_if0;
+                    dlen = wIdxL ? (uint8_t)sizeof(k_hid_desc_if1) : (uint8_t)sizeof(k_hid_desc_if0);
                 }
-                if (wValH == 0x21u) {
-                    if (wIdxL == 0u) { ep0_start_in_code(&k_cfg_desc[18], 9u, wLen); return; }
-                    if (wIdxL == 1u) { ep0_start_in_code(&k_cfg_desc[43], 9u, wLen); return; }
-                }
-                if (wValH == 0x22u) {
-                    if (wIdxL == 0u) { ep0_start_in_code(k_hid_desc_if0, sizeof(k_hid_desc_if0), wLen); return; }
-                    if (wIdxL == 1u) { ep0_start_in_code(k_hid_desc_if1, sizeof(k_hid_desc_if1), wLen); return; }
+                if (dlen != 0u) {
+                    s_in_code_ptr = dp;
+                    ep0_start_in(0u, dlen, wLen);
+                    return;
                 }
             }
             break;
@@ -753,15 +745,14 @@ static void handle_setup_packet(void)
         case 0x08u: /* GET_CONFIGURATION */
             if (dir_in && recip == 0x00u) {
                 s_ep0_tx_buf[0] = g_usb_configured;
-                ep0_start_in_xdata(1u, wLen);
-                return;
+                tx_len = 1u;
             }
             break;
 
         case 0x09u: /* SET_CONFIGURATION */
             if (!dir_in && recip == 0x00u) {
-                g_usb_configured = (wValL == 1u) ? 1u : 0u;
-                g_usb_reset_seen = 1u;
+                g_usb_configured  = (wValL == 1u) ? 1u : 0u;
+                g_usb_reset_seen  = 1u;
                 s_consumer_active = 0u;
                 EP1CON = 0u;
                 EP2CON = 0u;
@@ -773,8 +764,7 @@ static void handle_setup_packet(void)
         case 0x0Au: /* GET_INTERFACE */
             if (dir_in && recip == 0x01u && wIdxL <= 1u) {
                 s_ep0_tx_buf[0] = 0u;
-                ep0_start_in_xdata(1u, wLen);
-                return;
+                tx_len = 1u;
             }
             break;
 
@@ -794,37 +784,28 @@ static void handle_setup_packet(void)
                     for (i = 0u; i < 8u; i++) {
                         s_ep0_tx_buf[i] = g_last_boot_report[i];
                     }
-                    ep0_start_in_xdata(8u, wLen);
-                    return;
-                }
-                if (wIdxL == 1u && wValH == 0x03u && wValL == REPORT_ID_ISP) {
+                    tx_len = 8u;
+                } else if (wIdxL == 1u && wValH == 0x03u && wValL == REPORT_ID_ISP) {
                     s_ep0_tx_buf[0] = REPORT_ID_ISP;
                     for (i = 1u; i < REPORT_ISP_TOTAL_LEN; i++) {
                         s_ep0_tx_buf[i] = 0u;
                     }
-                    ep0_start_in_xdata(REPORT_ISP_TOTAL_LEN, wLen);
-                    return;
-                }
-                if (wIdxL == 1u && wValH == 0x03u && wValL == REPORT_ID_VENDOR) {
+                    tx_len = REPORT_ISP_TOTAL_LEN;
+                } else if (wIdxL == 1u && wValH == 0x03u && wValL == REPORT_ID_VENDOR) {
                     build_vendor08_tx();
-                    ep0_start_in_xdata(REPORT_VENDOR_TOTAL_LEN, wLen);
-                    return;
+                    tx_len = REPORT_VENDOR_TOTAL_LEN;
                 }
             }
             break;
 
         case 0x09u: /* SET_REPORT */
             if (!dir_in) {
-                if (wIdxL == 0u && (wValH == 0x02u || wLen == 1u)) {
-                    ep0_start_out(OUT_TARGET_LED, wLen);
-                    return;
-                }
-                if (wIdxL == 1u && wValH == 0x03u && wValL == REPORT_ID_ISP) {
-                    ep0_start_out(OUT_TARGET_ISP05, wLen);
-                    return;
-                }
-                if (wIdxL == 1u && wValH == 0x03u && wValL == REPORT_ID_VENDOR) {
-                    ep0_start_out(OUT_TARGET_VEND08, wLen);
+                uint8_t tgt = 0u;
+                if      (wIdxL == 0u && (wValH == 0x02u || wLen == 1u))          { tgt = OUT_TARGET_LED; }
+                else if (wIdxL == 1u && wValH == 0x03u && wValL == REPORT_ID_ISP){ tgt = OUT_TARGET_ISP05; }
+                else if (wIdxL == 1u && wValH == 0x03u && wValL == REPORT_ID_VENDOR){ tgt = OUT_TARGET_VEND08; }
+                if (tgt != 0u) {
+                    ep0_start_out(tgt, wLen);
                     return;
                 }
             }
@@ -833,8 +814,7 @@ static void handle_setup_packet(void)
         case 0x02u: /* GET_IDLE */
             if (dir_in) {
                 s_ep0_tx_buf[0] = s_idle_rate;
-                ep0_start_in_xdata(1u, wLen);
-                return;
+                tx_len = 1u;
             }
             break;
 
@@ -849,8 +829,7 @@ static void handle_setup_packet(void)
         case 0x03u: /* GET_PROTOCOL */
             if (dir_in) {
                 s_ep0_tx_buf[0] = g_usb_boot_protocol ? 0u : 1u;
-                ep0_start_in_xdata(1u, wLen);
-                return;
+                tx_len = 1u;
             }
             break;
 
@@ -867,6 +846,10 @@ static void handle_setup_packet(void)
         }
     }
 
+    if (tx_len != 0u) {
+        ep0_start_in(1u, tx_len, wLen);
+        return;
+    }
     ep0_stall();
 }
 
@@ -902,7 +885,6 @@ void usb_init(void)
     uint8_t i;
     g_usb_leds           = 0u;
     g_usb_isp_requested  = 0u;
-    g_usb_rgb_dirty      = 0u;
     g_usb_rgb_flush_now  = 0u;
     g_usb_ka_cfg_updated = 0u;
     g_usb_flash_op       = 0u;
@@ -915,6 +897,18 @@ void usb_init(void)
     IPH1 |= IEN1_EUSB;
     IPL1 |= IEN1_EUSB;
     IEN1 |= IEN1_EUSB;
+}
+
+static void apply_pending_status_in(void)
+{
+    if (s_addr_pending) {
+        s_addr_pending = 0u;
+        USBADDR = s_pending_addr;
+    }
+    if (s_isp_after_ack) {
+        s_isp_after_ack = 0u;
+        g_usb_isp_requested = 1u;
+    }
 }
 
 void usb_isr(void) __interrupt(INT_VEC_USB)
@@ -944,14 +938,7 @@ void usb_isr(void) __interrupt(INT_VEC_USB)
 
     if (if1 & USBIF1_SETUP) {
         if ((USBIF2 & USBIF2_IEP0) && s_ep0_stage == EP0_STATUS_IN) {
-            if (s_addr_pending) {
-                s_addr_pending = 0u;
-                USBADDR = s_pending_addr;
-            }
-            if (s_isp_after_ack) {
-                s_isp_after_ack = 0u;
-                g_usb_isp_requested = 1u;
-            }
+            apply_pending_status_in();
         }
         USBIF1 &= (uint8_t)~(USBIF1_SETUP | USBIF1_OVER | USBIF1_OW);
         USBIF2 &= (uint8_t)~(USBIF2_IEP0 | USBIF2_OEP0);
@@ -1004,14 +991,7 @@ void usb_isr(void) __interrupt(INT_VEC_USB)
             ep0_send_next_chunk();
         } else if (s_ep0_stage == EP0_STATUS_IN) {
             s_ep0_stage = EP0_IDLE;
-            if (s_addr_pending) {
-                s_addr_pending = 0u;
-                USBADDR = s_pending_addr;
-            }
-            if (s_isp_after_ack) {
-                s_isp_after_ack = 0u;
-                g_usb_isp_requested = 1u;
-            }
+            apply_pending_status_in();
         }
     }
 
@@ -1059,15 +1039,6 @@ uint8_t usb_try_send_ep2_report(const __xdata uint8_t *buf, uint8_t len)
     return 1u;
 }
 
-static void usb_send_boot_kbd(const __xdata uint8_t *report8)
-{
-    uint16_t wait_loops = 0u;
-    while (!usb_try_send_boot_kbd(report8) && wait_loops < 8000u) {
-        wdt_kick();
-        wait_loops++;
-    }
-}
-
 void usb_send_ep2_report(const __xdata uint8_t *buf, uint8_t len)
 {
     uint16_t wait_loops = 0u;
@@ -1080,13 +1051,17 @@ void usb_send_ep2_report(const __xdata uint8_t *buf, uint8_t len)
 void usb_release_all_hid(void)
 {
     uint8_t i;
+    uint16_t wait_loops = 0u;
     if (!g_usb_configured) {
         return;
     }
     for (i = 0u; i < 22u; i++) {
         s_zero_buf[i] = 0u;
     }
-    usb_send_boot_kbd(s_zero_buf);
+    while (!usb_try_send_boot_kbd(s_zero_buf) && wait_loops < 8000u) {
+        wdt_kick();
+        wait_loops++;
+    }
     s_zero_buf[0] = REPORT_ID_NKRO;
     usb_send_ep2_report(s_zero_buf, 22u);
     if (s_consumer_active) {

@@ -1,4 +1,4 @@
-# Chimera KM7 Open-Source GPLv3 Firmware (`v2.4.1` — True-1000 Hz Eager), Full WebHID Studio & Flasher, CLI & Python UI
+# Chimera KM7 Open-Source GPLv3 Firmware (`v2.5.0` — True-1000 Hz, Reactive RGB, Dual-Layer `Fn` & Adjustable Macro Speed), Full WebHID Studio & Flasher, CLI & Python UI
 
 Clean-room **GNU GPLv3+** 8051 keyboard firmware (built with **SDCC**), interactive single-file **WebHID & visual configurator** ([readme.html](readme.html)), Linux HID CLI (`chimera-km7-ctl`), and zero-dependency **Windows / Linux Python GUI & CLI** (`gui/chimera_km7_ui.py`) for the **iBUYPOWER Chimera KM7** RGB keyboard (`USB VID:PID 3402:0301`, **Sino Wealth `SH68F903A` / `BYK903`** 1T 8051 MCU).
 
@@ -10,16 +10,29 @@ Engineering Handover, `SH68F903A` Silicon Reference & Lessons Learned: **[`HANDO
 You do **not** need to install SDCC, Python, drivers, or any flashing software to deploy and configure this firmware in **Google Chrome** or **Microsoft Edge** (`89+`):
 
 1. **Get the Single-File WebHID Studio (Choose Either):**
-   - **Download 1 File from GitHub Releases (Works Offline via `file://`):** Download **[`chimera_km7_webhid_studio.html`](https://github.com/siujacky/chimera_km7_gpl_firmware/releases/latest/download/chimera_km7_webhid_studio.html)** from the **[Latest Release](https://github.com/siujacky/chimera_km7_gpl_firmware/releases/latest)** and double-click it in Chrome or Edge. The verified 28 KiB `v2.4.1` firmware binary (`SHA-256` checked via WebCrypto) is **embedded directly inside that single `.html` file**!
+   - **Download 1 File from GitHub Releases (Works Offline via `file://`):** Download **[`chimera_km7_webhid_studio.html`](https://github.com/siujacky/chimera_km7_gpl_firmware/releases/latest/download/chimera_km7_webhid_studio.html)** from the **[Latest Release](https://github.com/siujacky/chimera_km7_gpl_firmware/releases/latest)** and double-click it in Chrome or Edge. The verified 28 KiB `v2.5.0` firmware binary (`SHA-256` checked via WebCrypto) is **embedded directly inside that single `.html` file**!
    - **Or Open Hosted GitHub Pages (HTTPS):** <https://siujacky.github.io/chimera_km7_gpl_firmware/> *(when GitHub Pages is enabled under Settings $\rightarrow$ Pages $\rightarrow$ GitHub Actions)*.
 2. **1-Click Browser Firmware Flash (Windows & macOS — Pure WebHID):**
    - Scroll to **Card 7 (Firmware Flasher & Backup Studio)** and click **Enter ISP Mode (`0603:1020`)** *(works from both stock OEM firmware and unlocked GPLv3 firmware, or hold `Esc` while plugging in USB — which also recovers & wipes any forgotten lock password)*.
-   - Click **1-Click Flash Built-In GPLv3 v2.4.1**, pick **`0603:1020`** in the browser chooser, and wait ~3 seconds as it flashes, verifies, and reboots into `v2.4.1`!
+   - Click **1-Click Flash Built-In GPLv3 v2.5.0**, pick **`0603:1020`** in the browser chooser, and wait ~3 seconds as it flashes, verifies, and reboots into `v2.5.0`!
    - *(Linux note: install [`udev/62-sinowealth-isp.rules`](udev/62-sinowealth-isp.rules) for rootless WebHID configuration of `3402:0301`. Because Linux `usbhid` skips endpointless `bNumEndpoints=0` HID bootloaders like `0603:1020`, Linux browser flashing uses `python3 gui/chimera_km7_ui.py --web` + [`sinowisp`](https://github.com/karstx/sinowisp), or flash once from any Windows/macOS Chrome/Edge browser.)*
 3. **Configure Every Setting Live & Save to EEPROM:**
-   - Click **Connect Keyboard (WebHID)** (`3402:0301`) to control 24-zone RGB, **Card 4: Keyboard Password Lock & Custom Lock Key**, **Card 5: 10-Slot `Fn + Key` Text Macro Studio**, `1..1000 px` Smooth Mouse Keep-Awake & Square Boot Demo, Auto NumLock 3× Flash, Win-Lock, WASD-Swap, and **Card 6: 126-Slot Live Matrix Keymap Inspector**—then press **`Fn + S`** (or click **Save EEPROM (`Fn+S`)**) to save permanently!
+   - Click **Connect Keyboard (WebHID)** (`3402:0301`) to control 24-zone RGB (including **Per-Key Reactive Ripple** & **Thermal Typing Heatmap**), **Card 3 & Card 6: Dual-Layer Base + Programmable `Fn` Keymap**, **Card 4: Keyboard Password Lock & Custom Lock Key**, **Card 5: 10-Slot `Fn + Key` Text Macro Studio & Adjustable `1..20 ms` Typing Speed**, `1..1000 px` Smooth Mouse Keep-Awake & Square Boot Demo, Auto NumLock 3× Flash, Win-Lock, and WASD-Swap—then press **`Fn + S`** (or click **Save EEPROM (`Fn+S`)**) to save permanently!
 
-## Key Features (`v2.4`)
+## Key Features (`v2.5.0`)
+
+- **Per-Key Reactive RGB Typing Effects (`Fn + 6` Ripple & `Fn + 7` Thermal Heatmap):**
+  - Driven by an exact 126-slot physical chassis coordinate lookup table (`k_slot_to_zone[126]` in `__code`) mapping non-linear PCB columns (`0..20`) to physical horizontal LED zones (`Z00..Z23`):
+    - **Reactive Key Ripple (`RGB_MODE_RIPPLE = 6`, `Fn + 6`):** Up to 4 concurrent expanding color wavefronts radiate outward left & right from the exact key you strike.
+    - **Thermal Typing Heatmap (`RGB_MODE_HEATMAP = 7`, `Fn + 7`):** Keys heat up dynamically (`Cold Dark Blue -> Cyan -> Green -> Yellow -> Red`) as you type and cool smoothly at `50 Hz`.
+    - *Security Side-Channel Protection:* Keypress reactive telemetry is automatically suppressed while the keyboard is locked or recording passwords.
+- **Secondary Programmable `Fn` Keymap Layer (`XRAM` + Flash Sector `0x35`, Zero Extra Sectors):**
+  - Every physical switch (`0..125`, excluding hardware `Fn` Slot `105`) now stores **both** a Base binding and a **Programmable `Fn` Layer binding** (`kp[0]=fn_attr`, `kp[3]=fn_code`), supporting:
+    - Any **8-bit Modifier Mask + HID Keycode** chord (e.g., `Fn + H/J/K/L` $\rightarrow$ Vim Arrows, `Fn + C` $\rightarrow$ `LCTRL+C`, `Fn + T` $\rightarrow$ `LCTRL+LSHIFT+ESC`),
+    - **16 Consumer Multimedia Usages** (`MEDIA_PLAYER`, `MEDIA_VOL_DOWN/UP`, `MEDIA_MUTE`, `MEDIA_STOP`, `MEDIA_PREV/PLAY/NEXT`, `MEDIA_MAIL`, `MEDIA_HOME`, `MEDIA_MYPC`, `MEDIA_CALC`, `MEDIA_BRI_DOWN/UP`, `MEDIA_SEARCH`, `MEDIA_BACK` — pre-populating `F1..F12` in `k_default_keymap` so `Fn + F1..F12` are user-remappable!), and
+    - **`NONE` (`0xFD`)** to explicitly disable any built-in secondary `Fn` shortcut without losing core admin safety chords (`Fn + S/R/Esc/Del/=/−/Tab/Win` & `Fn + Backspace + Esc`).
+- **Adjustable Macro & Text-Streamer Inter-Key Speed (`1..20 ms`, `Fn + 8` / `Fn + 9`):**
+  - Tune press/release phase timing live from **`1 ms` (`1,000 Hz` / `500 chars/s` Turbo Stream)** up to **`5..20 ms` (Remote-Desktop / RDP / VNC / KVM / Legacy BIOS compatibility mode)** via onboard **`Fn + 8` (Faster)** / **`Fn + 9` (Slower)**, WebHID Studio, Python GUI/CLI, or `chimera-km7-ctl macro speed <1..20>`, persisted in the wear-leveled EEPROM journal.
 
 - **Compact `--model-small` Rewrite & True-1,000.0 Hz 0-Tick Eager Debounce:**
   - Full 21×6 matrix scan runs in **`~148.5 µs`** (`2,376` cycles @ 24 MHz 1T, **>16× faster** than `v2.3`) with **0-tick eager per-key debounce** (`< 1.0 ms` key-down-to-USB latency + `5 ms` per-switch chatter lockout) and zero 3-byte generic pointers (`__gptrget`/`__gptrput` eliminated).
@@ -56,6 +69,7 @@ You do **not** need to install SDCC, Python, drivers, or any flashing software t
 | | `Fn + -` | **Assign Custom Lock Key onboard** (press single key or `Fn+Key`; `Esc` clears) |
 | **10-Slot Text Macros** | `Fn + Tab` | **Record / Clear Text Macro onboard** (`Fn+Tab` $\rightarrow$ `<Key>` $\rightarrow$ type up to 96 chars $\rightarrow$ `Fn+Tab`) |
 | | `Fn + <Assigned Key>` | **Send Recorded Text Macro** (`Esc` cancels mid-stream) |
+| | `Fn + 8` / `Fn + 9` | **Macro & Text-Streamer Speed Faster / Slower** (`1, 2, 5, 10, 15, 20 ms/phase`: `1 ms` Turbo vs `5..20 ms` RDP/KVM) |
 | **Type-Out Reports** | `Fn + P` / `Fn + PrtSc` | **Type out full Live Configuration** into focused window (`Esc` cancels) |
 | | `Fn + H` / `Fn + G` | **Type out full Quick Guide** into focused window (`Esc` cancels) |
 | **Mouse Keep-Awake** | `Fn + M` | Toggle Auto Mouse Move ON / OFF |
@@ -70,8 +84,8 @@ You do **not** need to install SDCC, Python, drivers, or any flashing software t
 | | `Fn + ;` / `Fn + '` | Num Lock Interval Down / Up (`5, 10, 30, 60, 120, 300 s`) |
 | | `Fn + K` / `Fn + L` | Num Lock Flash LED Zone Prev / Next (`Z00..Z23`) |
 | | `Fn + O` | Cycle Num Lock Flash LED Color |
-| **24-Zone RGB Lighting** | `Fn + Scroll Lock` | Cycle RGB Mode (`Wave -> Static -> Breathe -> Spectrum -> Custom`) |
-| | `Fn + 1..5` / `Fn + 0` | Direct Mode: `1=Wave, 2=Static, 3=Breathe, 4=Spectrum, 5=Custom, 0=Off` |
+| **24-Zone RGB Lighting** | `Fn + Scroll Lock` | Cycle RGB Mode (`Wave -> Static -> Breathe -> Spectrum -> Custom -> Ripple -> Heatmap`) |
+| | `Fn + 1..7` / `Fn + 0` | Direct Mode: `1=Wave, 2=Static, 3=Breathe, 4=Spectrum, 5=Custom, 6=Ripple, 7=Heatmap, 0=Off` |
 | | `Fn + Insert` | Cycle Static / Breathe preset color |
 | | `Fn + PgUp` / `Fn + PgDn` | RGB Brightness Up / Down (`0..4`) |
 | | `Fn + Left` / `Fn + Right` | RGB Speed Down / Up (`0..4`) |
@@ -96,9 +110,14 @@ make restore-stock  # Restore local stock OEM firmware backup if present
 
 ```bash
 ./build/chimera-km7-ctl info
+./build/chimera-km7-ctl rgb mode ripple --color 00E5FF --speed 3 --save
+./build/chimera-km7-ctl rgb mode heatmap --speed 2
+./build/chimera-km7-ctl keymap set-fn H LEFT --save
+./build/chimera-km7-ctl keymap set-fn F12 MEDIA_CALC
+./build/chimera-km7-ctl keymap dump
+./build/chimera-km7-ctl macro speed 10 --save   # 1ms = 1000Hz fast stream; 5..20ms = KVM/RDP compat
 ./build/chimera-km7-ctl lock set --key PAUSE --password secret --save
-./build/chimera-km7-ctl lock now
-./build/chimera-km7-ctl macro set 1 --key Q --text "Hello from Chimera KM7 v2.4!\n" --save
+./build/chimera-km7-ctl macro set 1 --key Q --text "Hello from Chimera KM7 v2.5.0!\n" --save
 ./build/chimera-km7-ctl macro list
 ./build/chimera-km7-ctl keepawake set --mouse on --mouse-step 200 --mouse-interval 30 --boot-demo on
 ./build/chimera-km7-ctl keepawake demo

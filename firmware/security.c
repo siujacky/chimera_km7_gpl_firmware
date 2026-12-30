@@ -44,10 +44,18 @@ static uint8_t calc_pwd_checksum(uint8_t len, const __xdata uint8_t *buf)
 {
     uint8_t i, k = 7u, acc = (uint8_t)(0x5Au ^ len);
     for (i = 0u; i < SECURITY_PWD_MAX; i++, k = (uint8_t)(k + 13u)) {
-        uint8_t v = (i < len) ? buf[i] : 0u;
-        acc = (uint8_t)((acc + v) ^ k);
+        acc = (uint8_t)((acc + buf[i]) ^ k);
     }
     return acc;
+}
+
+static void clear_pwd_ram(void)
+{
+    uint8_t i;
+    g_sec_pwd_len = 0u;
+    for (i = 0u; i < SECURITY_PWD_MAX; i++) {
+        s_pwd_kc[i] = 0u;
+    }
 }
 
 void security_reset_defaults(void)
@@ -57,12 +65,11 @@ void security_reset_defaults(void)
     g_sec_lock_req    = 0u;
     g_sec_lock_slot   = SECURITY_SLOT_NONE;
     g_sec_lock_use_fn = 0u;
-    g_sec_pwd_len     = 0u;
     g_sec_rec_mode    = SEC_REC_NONE;
     s_try_len         = 0u;
     s_blink_ms        = 0u;
+    clear_pwd_ram();
     for (i = 0u; i < SECURITY_PWD_MAX; i++) {
-        s_pwd_kc[i] = 0u;
         s_try_kc[i] = 0u;
     }
 }
@@ -92,10 +99,7 @@ void security_load_pwd_from_flash(void)
             return;
         }
     }
-    g_sec_pwd_len = 0u;
-    for (i = 0u; i < SECURITY_PWD_MAX; i++) {
-        s_pwd_kc[i] = 0u;
-    }
+    clear_pwd_ram();
 }
 
 uint8_t security_is_pwd_flash_diff(void)
@@ -120,7 +124,6 @@ uint8_t security_is_pwd_flash_diff(void)
 
 void security_write_pwd_to_sector36(void)
 {
-    uint8_t i;
     uint8_t chk = calc_pwd_checksum(g_sec_pwd_len, s_pwd_kc);
 
     if (g_sec_pwd_len == 0u) {
@@ -130,9 +133,7 @@ void security_write_pwd_to_sector36(void)
     ssp_write_byte(FLASH_PWD_ADDR + 1u, 0x57u);
     ssp_write_byte(FLASH_PWD_ADDR + 2u, g_sec_pwd_len);
     ssp_write_byte(FLASH_PWD_ADDR + 3u, chk);
-    for (i = 0u; i < g_sec_pwd_len; i++) {
-        ssp_write_byte((uint16_t)(FLASH_PWD_ADDR + 4u + i), s_pwd_kc[i]);
-    }
+    ssp_write_xdata_nz(FLASH_PWD_ADDR + 4u, s_pwd_kc, g_sec_pwd_len);
 }
 
 void security_init(void)
@@ -276,9 +277,6 @@ void security_on_rec_key(uint8_t slot, uint8_t kc, uint8_t fn_down)
     }
 
     if (g_sec_rec_mode == SEC_REC_PWD) {
-        if (kc == 0u) {
-            return;
-        }
         if (kc == 0x29u) { /* Escape cancels password recording */
             g_sec_rec_mode = SEC_REC_NONE;
             s_try_len      = 0u;
@@ -308,7 +306,7 @@ void security_on_rec_key(uint8_t slot, uint8_t kc, uint8_t fn_down)
         kc = norm_numpad_main(kc);
         if (s_try_len < SECURITY_PWD_MAX) {
             s_try_kc[s_try_len++] = kc;
-            rgb_preview_zone((uint8_t)(s_try_len % CHIMERA_RGB_ZONES), 180u, 0u, 255u);
+            rgb_preview_zone(s_try_len, 180u, 0u, 255u);
         } else {
             rgb_banner(RGB_BAN(RGB_BAN_RED, 1u));
         }
@@ -319,9 +317,6 @@ void security_on_locked_key(uint8_t kc)
 {
     uint8_t i, diff;
 
-    if (kc == 0u) {
-        return;
-    }
     if (kc == 0x29u) { /* Escape clears current attempt */
         s_try_len = 0u;
         return;

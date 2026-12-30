@@ -15,8 +15,8 @@
 #define CHIMERA_PID                 0x0301u
 
 #define CHIMERA_FW_VER_MAJOR        2u
-#define CHIMERA_FW_VER_MINOR        4u
-#define CHIMERA_FW_VER_PATCH        1u
+#define CHIMERA_FW_VER_MINOR        5u
+#define CHIMERA_FW_VER_PATCH        0u
 
 /* Hardware Geometry */
 #define CHIMERA_MATRIX_COLS         21u
@@ -83,7 +83,22 @@
  * Next GET_REPORT(0x08) returns: [0x08, 0xB0, start_slot, count(<=7), 7 x 4-byte entries] */
 
 #define CMD08_GPL_WRITE_KEY         0xB1u
-/* SET_REPORT: [0x08, 0xB1, slot(0..125), flags, mod_mask, hid_code, aux] */
+/* SET_REPORT: [0x08, 0xB1, slot(0..125), fn_attr, base_mod, base_kc, fn_code, layer_mask]
+ *   layer_mask: 0=legacy base-only, 1=Base([1..2]), 2=Fn([0],[3]), 3=Both([0..3])
+ *   fn_attr:    0x00 (with fn_code==0) = FN_ATTR_DEFAULT (inherit built-in Fn shortcut)
+ *               0x00..0xFC (with fn_attr!=0 or fn_code!=0) = 8-bit modifier mask for Fn+Key
+ *               0xFD (FN_ATTR_NONE)     = Disable built-in Fn shortcut on this slot
+ *               0xFE (FN_ATTR_CONSUMER) = fn_code is Consumer Media index 1..16
+ */
+#define FN_ATTR_DEFAULT             0x00u
+#define FN_ATTR_NONE                0xFDu
+#define FN_ATTR_CONSUMER            0xFEu
+#define FN_CONSUMER_MAX             16u
+
+#define KEY_LAYER_BASE_LEGACY       0u
+#define KEY_LAYER_BASE              1u
+#define KEY_LAYER_FN                2u
+#define KEY_LAYER_BOTH              3u
 
 #define CMD08_GPL_FLASH_OP          0xB2u
 /* SET_REPORT: [0x08, 0xB2, action, save_after_reset]
@@ -163,6 +178,13 @@
 #define CMD08_GPL_PLAY_MACRO        0xD4u
 /* SET_REPORT: [0x08, 0xD4, idx(0..9)] */
 
+#define CMD08_GPL_SET_TYPER         0xD5u
+/* SET_REPORT: [0x08, 0xD5, delay_ms(1..20), save_flag] */
+
+#define TYPER_DELAY_MIN_MS          1u
+#define TYPER_DELAY_DEFAULT_MS      2u
+#define TYPER_DELAY_MAX_MS          20u
+
 /* RGB Lighting Effect Modes */
 #define RGB_MODE_OFF                0u
 #define RGB_MODE_WAVE               1u
@@ -170,7 +192,9 @@
 #define RGB_MODE_BREATHE            3u
 #define RGB_MODE_SPECTRUM           4u
 #define RGB_MODE_CUSTOM             5u
-#define RGB_MODE_COUNT              6u
+#define RGB_MODE_RIPPLE             6u
+#define RGB_MODE_HEATMAP            7u
+#define RGB_MODE_COUNT              8u
 
 #define RGB_MAX_BRIGHTNESS          4u
 #define RGB_MAX_SPEED               4u

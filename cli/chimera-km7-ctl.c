@@ -88,6 +88,13 @@ static const char *k_row_pins[CHIMERA_MATRIX_ROWS] = {
     "P7.0", "P7.1", "P7.2", "P7.3", "P5.3", "P5.4"
 };
 
+static const char *k_consumer_names[FN_CONSUMER_MAX] = {
+    "MEDIA_PLAYER", "MEDIA_VOL_DOWN", "MEDIA_VOL_UP", "MEDIA_MUTE",
+    "MEDIA_STOP",   "MEDIA_PREV",     "MEDIA_PLAY",   "MEDIA_NEXT",
+    "MEDIA_MAIL",   "MEDIA_HOME",     "MEDIA_MYPC",   "MEDIA_CALC",
+    "MEDIA_BRI_DOWN", "MEDIA_BRI_UP", "MEDIA_SEARCH", "MEDIA_BACK"
+};
+
 static const char *mode_to_str(uint8_t mode)
 {
     switch (mode) {
@@ -97,6 +104,8 @@ static const char *mode_to_str(uint8_t mode)
     case RGB_MODE_BREATHE:  return "breathe";
     case RGB_MODE_SPECTRUM: return "spectrum";
     case RGB_MODE_CUSTOM:   return "custom";
+    case RGB_MODE_RIPPLE:   return "ripple";
+    case RGB_MODE_HEATMAP:  return "heatmap";
     default:                return "unknown";
     }
 }
@@ -109,6 +118,8 @@ static int parse_mode(const char *s)
     if (!strcasecmp(s, "breathe"))  return RGB_MODE_BREATHE;
     if (!strcasecmp(s, "spectrum")) return RGB_MODE_SPECTRUM;
     if (!strcasecmp(s, "custom"))   return RGB_MODE_CUSTOM;
+    if (!strcasecmp(s, "ripple"))   return RGB_MODE_RIPPLE;
+    if (!strcasecmp(s, "heatmap"))  return RGB_MODE_HEATMAP;
     return -1;
 }
 
@@ -182,6 +193,88 @@ static bool parse_key_spec(const char *s, uint8_t *mod_out, uint8_t *code_out)
         }
     }
     return false;
+}
+
+static const char *format_fn_binding(uint8_t fa, uint8_t fc, char *buf, size_t bufsz)
+{
+    if (fa == 0u && fc == 0u) {
+        return "default";
+    }
+    if (fa == FN_ATTR_NONE) {
+        return "NONE (disabled)";
+    }
+    if (fa == FN_ATTR_CONSUMER) {
+        if (fc >= 1u && fc <= FN_CONSUMER_MAX) {
+            return k_consumer_names[fc - 1u];
+        }
+        snprintf(buf, bufsz, "MEDIA_%u", fc);
+        return buf;
+    }
+    static const struct { uint8_t bit; const char *name; } k_mods[8] = {
+        { 0x01u, "LCTRL" }, { 0x02u, "LSHIFT" }, { 0x04u, "LALT" }, { 0x08u, "LWIN" },
+        { 0x10u, "RCTRL" }, { 0x20u, "RSHIFT" }, { 0x40u, "RALT" }, { 0x80u, "RWIN" }
+    };
+    buf[0] = '\0';
+    for (size_t i = 0; i < 8; i++) {
+        if (fa & k_mods[i].bit) {
+            if (buf[0] != '\0') strncat(buf, "+", bufsz - strlen(buf) - 1);
+            strncat(buf, k_mods[i].name, bufsz - strlen(buf) - 1);
+        }
+    }
+    if (fc != 0u) {
+        char ktmp[32];
+        const char *kl = lookup_key_label(0u, fc, ktmp, sizeof(ktmp));
+        if (buf[0] != '\0') strncat(buf, "+", bufsz - strlen(buf) - 1);
+        strncat(buf, kl, bufsz - strlen(buf) - 1);
+    }
+    return buf;
+}
+
+static bool parse_fn_spec(const char *s, uint8_t *attr_out, uint8_t *code_out)
+{
+    if (!s || !*s) return false;
+    if (!strcasecmp(s, "DEFAULT")) {
+        *attr_out = FN_ATTR_DEFAULT;
+        *code_out = 0u;
+        return true;
+    }
+    if (!strcasecmp(s, "NONE") || !strcasecmp(s, "DISABLED") || !strcasecmp(s, "OFF")) {
+        *attr_out = FN_ATTR_NONE;
+        *code_out = 0u;
+        return true;
+    }
+    for (uint8_t i = 0; i < FN_CONSUMER_MAX; i++) {
+        if (!strcasecmp(s, k_consumer_names[i])) {
+            *attr_out = FN_ATTR_CONSUMER;
+            *code_out = (uint8_t)(i + 1u);
+            return true;
+        }
+    }
+
+    char copy[128];
+    snprintf(copy, sizeof(copy), "%s", s);
+    uint8_t mod_acc = 0u;
+    uint8_t kc_acc  = 0u;
+    bool saw_kc = false;
+    char *saveptr = NULL;
+    for (char *tok = strtok_r(copy, "+", &saveptr); tok != NULL; tok = strtok_r(NULL, "+", &saveptr)) {
+        uint8_t m = 0u, c = 0u;
+        if (!parse_key_spec(tok, &m, &c) || (m == 0u && c == 0u)) {
+            return false;
+        }
+        if (m != 0u && c == 0u) {
+            mod_acc |= m;
+        } else {
+            if (saw_kc) return false;
+            kc_acc = c;
+            saw_kc = true;
+        }
+    }
+    if (mod_acc == 0u && !saw_kc) return false;
+    if (mod_acc >= FN_ATTR_NONE) return false;
+    *attr_out = mod_acc;
+    *code_out = kc_acc;
+    return true;
 }
 
 /* Check whether a hidraw descriptor contains Feature Report IDs 0x05 and 0x08 */
@@ -336,7 +429,10 @@ static int cmd_info(int fd, const char *devpath)
             if (rx[23]) printf(" (%u keys)", rx[23]);
             if (rx[22] == SECURITY_SLOT_NONE) printf(" | Trigger=Fn+Delete\n");
             else printf(" | Trigger=%sSlot %u\n", rx[25] ? "Fn+" : "", rx[22]);
-            printf("Text Macros : %u/%u active (run 'macro list' to inspect)\n", rx[24], MACRO_SLOTS);
+            uint8_t tdelay = (rx[4] > 2 || (rx[4] == 2 && rx[5] >= 5)) && rx[26] ? rx[26] : TYPER_DELAY_DEFAULT_MS;
+            printf("Text Macros : %u/%u active | Speed=%u ms/phase (%s)\n",
+                   rx[24], MACRO_SLOTS, tdelay,
+                   tdelay <= 2u ? "Fast 1000Hz Stream" : "KVM/Remote-Desktop Compat");
         }
 
         uint8_t kq[REPORT_VENDOR_TOTAL_LEN] = {0};
@@ -387,8 +483,8 @@ static int cmd_info(int fd, const char *devpath)
 
 static int cmd_keymap_dump(int fd)
 {
-    printf("Slot  Col(Pin)  Row(Pin)   Raw Bytes       Binding\n");
-    printf("----  --------  --------   -----------     ----------------\n");
+    printf("Slot  Col(Pin)  Row(Pin)   Raw Bytes       Base Layer          Fn Layer\n");
+    printf("----  --------  --------   -----------     ------------------  ------------------------\n");
 
     for (uint8_t start = 0; start < CHIMERA_KEYMAP_SLOTS; start = (uint8_t)(start + 7u)) {
         uint8_t q[REPORT_VENDOR_TOTAL_LEN] = {0};
@@ -412,14 +508,17 @@ static int cmd_keymap_dump(int fd)
             uint8_t col  = (uint8_t)(slot / 6u);
             uint8_t row  = (uint8_t)(slot % 6u);
             const uint8_t *e = &rx[4 + i * 4];
-            char tmp[32];
+            char tmp[32], fntmp[64];
             const char *label = (slot == CHIMERA_SLOT_FN)
                                 ? "FN (Hardware Layer)"
                                 : lookup_key_label(e[1], e[2], tmp, sizeof(tmp));
+            const char *fn_lbl = (slot == CHIMERA_SLOT_FN)
+                                 ? "-"
+                                 : format_fn_binding(e[0], e[3], fntmp, sizeof(fntmp));
             if (slot == CHIMERA_SLOT_FN || e[0] || e[1] || e[2] || e[3]) {
-                printf("%3u   %2u (%s)  %u (%s)   %02X %02X %02X %02X     %s\n",
+                printf("%3u   %2u (%s)  %u (%s)   %02X %02X %02X %02X     %-18s  %s\n",
                        slot, col, k_col_pins[col], row, k_row_pins[row],
-                       e[0], e[1], e[2], e[3], label);
+                       e[0], e[1], e[2], e[3], label, fn_lbl);
             }
         }
     }
@@ -513,6 +612,8 @@ static int cmd_macro_list(int fd)
         printf("Keyboard is currently LOCKED — unlock on keyboard before reading macro text.\n");
         return 0;
     }
+    printf("Inter-Key Macro Speed: %u ms/phase (Fn+8 Faster / Fn+9 Slower / 'macro speed 1..20')\n\n",
+           sec[28] ? sec[28] : TYPER_DELAY_DEFAULT_MS);
     printf("Macro  Trigger (Fn+Key)   Len   Text\n");
     printf("-----  ----------------   ---   ------------------------------------------------\n");
     for (uint8_t idx = 0; idx < MACRO_SLOTS; idx++) {
@@ -553,13 +654,29 @@ static int cmd_macro_list(int fd)
     return 0;
 }
 
+static int resolve_mutable_slot(int fd, const char *arg)
+{
+    int slot = -1;
+    char *end = NULL;
+    long sv = strtol(arg, &end, 10);
+    if (end && *end == '\0' && sv >= 0 && sv < (long)CHIMERA_KEYMAP_SLOTS) {
+        slot = (int)sv;
+    } else {
+        uint8_t fmod = 0, fcode = 0;
+        if (parse_key_spec(arg, &fmod, &fcode)) {
+            slot = find_slot_by_key(fd, fmod, fcode);
+        }
+    }
+    return (slot >= 0 && slot != (int)CHIMERA_SLOT_FN) ? slot : -1;
+}
+
 static void print_usage(const char *prog)
 {
     printf(
-        "chimera-km7-ctl v2.4.1 (GPLv3) — Linux Control CLI for iBUYPOWER Chimera KM7 (3402:0301)\n\n"
+        "chimera-km7-ctl v2.5.0 (GPLv3) — Linux Control CLI for iBUYPOWER Chimera KM7 (3402:0301)\n\n"
         "Usage:\n"
         "  %s info\n"
-        "  %s rgb mode <off|wave|static|breathe|spectrum|custom> [--brightness 0..4] [--speed 0..4] [--color RRGGBB] [--save]\n"
+        "  %s rgb mode <off|wave|static|breathe|spectrum|custom|ripple|heatmap> [--brightness 0..4] [--speed 0..4] [--color RRGGBB] [--save]\n"
         "  %s rgb color <RRGGBB>\n"
         "  %s rgb zone <0..23|all> <RRGGBB>\n"
         "  %s rgb gradient <RRGGBB_start> <RRGGBB_end>\n"
@@ -574,12 +691,14 @@ static void print_usage(const char *prog)
         "  %s lock set [--key <SLOT|KEY|NONE>] [--fn on|off] [--password <STR>] [--save]\n"
         "  %s lock now\n"
         "  %s macro list\n"
+        "  %s macro speed <1..20> [--save]\n"
         "  %s macro set <1..10> --key <KEY> --text \"<TEXT>\" [--save]\n"
         "  %s macro clear <1..10> [--save]\n"
         "  %s macro play <1..10>\n"
         "  %s keymap dump\n"
-        "  %s keymap set <slot_0..125|FROM_KEY> <TO_KEY>\n"
-        "  %s save               (Explicitly save all live settings, macros, password & keymap, same as Fn+S)\n"
+        "  %s keymap set <slot_0..125|FROM_KEY> <TO_KEY> [--save]\n"
+        "  %s keymap set-fn <slot_0..125|FROM_KEY> <DEFAULT|NONE|MEDIA_*|[MOD+]KEY> [--save]\n"
+        "  %s save               (Explicitly save all live settings, macros, password & dual-layer keymap, same as Fn+S)\n"
         "  %s reload             (Reload last saved profile from EEPROM, same as Fn+R)\n"
         "  %s reset [--save]     (Reset defaults in RAM; add --save to write defaults to EEPROM)\n"
         "  %s type-config        (Have keyboard type out live config as text, same as Fn+P)\n"
@@ -587,7 +706,7 @@ static void print_usage(const char *prog)
         "  %s bootloader\n",
         prog, prog, prog, prog, prog, prog, prog, prog, prog, prog,
         prog, prog, prog, prog, prog, prog, prog, prog, prog, prog,
-        prog, prog, prog, prog, prog);
+        prog, prog, prog, prog, prog, prog, prog);
 }
 
 int main(int argc, char **argv)
@@ -597,7 +716,7 @@ int main(int argc, char **argv)
         return 0;
     }
     if (!strcmp(argv[1], "-V") || !strcmp(argv[1], "--version")) {
-        printf("chimera-km7-ctl 2.4.1 (GNU GPLv3+)\n");
+        printf("chimera-km7-ctl 2.5.0 (GNU GPLv3+)\n");
         return 0;
     }
 
@@ -1090,6 +1209,35 @@ int main(int argc, char **argv)
     } else if (!strcmp(argv[1], "macro") && argc >= 3) {
         if (!strcmp(argv[2], "list")) {
             rc = cmd_macro_list(fd);
+        } else if (!strcmp(argv[2], "speed") && argc >= 4) {
+            int dms = 0;
+            if (!parse_int_range(argv[3], (int)TYPER_DELAY_MIN_MS, (int)TYPER_DELAY_MAX_MS, &dms)) {
+                fprintf(stderr, "Error: Macro speed delay must be %u..%u ms.\n",
+                        TYPER_DELAY_MIN_MS, TYPER_DELAY_MAX_MS);
+                close(fd);
+                return 1;
+            }
+            uint8_t save = 0u;
+            if (argc >= 5) {
+                if (!strcmp(argv[4], "--save")) save = 1u;
+                else {
+                    fprintf(stderr, "Unknown option '%s'.\n", argv[4]);
+                    close(fd);
+                    return 1;
+                }
+            }
+            uint8_t tx[REPORT_VENDOR_TOTAL_LEN] = {
+                REPORT_ID_VENDOR, CMD08_GPL_SET_TYPER, (uint8_t)dms, save
+            };
+            if (hid_set_feature(fd, tx, sizeof(tx)) < 0) {
+                perror("HIDIOCSFEATURE(SET_TYPER)");
+                rc = 1;
+            } else {
+                if (save) usleep(45000);
+                printf("Set macro & text-streamer speed to %d ms/phase (~%d chars/s)%s.\n",
+                       dms, 500 / dms,
+                       save ? " (saved to EEPROM)" : " (live in RAM; run 'save' or press Fn+S to persist)");
+            }
         } else if ((!strcmp(argv[2], "play") || !strcmp(argv[2], "clear")) && argc >= 4) {
             int mnum = 0;
             if (!parse_int_range(argv[3], 1, (int)MACRO_SLOTS, &mnum)) {
@@ -1200,45 +1348,78 @@ int main(int argc, char **argv)
     } else if (!strcmp(argv[1], "keymap") && argc >= 3) {
         if (!strcmp(argv[2], "dump")) {
             rc = cmd_keymap_dump(fd);
-        } else if (!strcmp(argv[2], "set") && argc >= 5) {
-            int slot = -1;
-            char *end = NULL;
-            long sv = strtol(argv[3], &end, 10);
-            if (end && *end == '\0' && sv >= 0 && sv < (long)CHIMERA_KEYMAP_SLOTS) {
-                slot = (int)sv;
-            } else {
-                uint8_t fmod = 0, fcode = 0;
-                if (parse_key_spec(argv[3], &fmod, &fcode)) {
-                    slot = find_slot_by_key(fd, fmod, fcode);
-                }
-            }
-            if (slot < 0 || slot == (int)CHIMERA_SLOT_FN) {
+        } else if ((!strcmp(argv[2], "set") || !strcmp(argv[2], "set-fn")) && argc >= 5) {
+            bool is_fn = !strcmp(argv[2], "set-fn");
+            int slot = resolve_mutable_slot(fd, argv[3]);
+            if (slot < 0) {
                 fprintf(stderr, "Error: Could not resolve mutable matrix slot '%s'.\n", argv[3]);
                 close(fd);
                 return 1;
             }
-            uint8_t tmod = 0, tcode = 0;
-            if (!parse_key_spec(argv[4], &tmod, &tcode)) {
-                fprintf(stderr, "Error: Unknown target key '%s'.\n", argv[4]);
-                close(fd);
-                return 1;
+            uint8_t save = 0u;
+            if (argc >= 6) {
+                if (!strcmp(argv[5], "--save")) save = 1u;
+                else {
+                    fprintf(stderr, "Unknown option '%s'.\n", argv[5]);
+                    close(fd);
+                    return 1;
+                }
             }
             uint8_t buf[REPORT_VENDOR_TOTAL_LEN] = {0};
             buf[0] = REPORT_ID_VENDOR;
             buf[1] = CMD08_GPL_WRITE_KEY;
             buf[2] = (uint8_t)slot;
-            buf[3] = 0u;
-            buf[4] = tmod;
-            buf[5] = tcode;
-            buf[6] = 0u;
-            if (hid_set_feature(fd, buf, sizeof(buf)) < 0) {
-                perror("HIDIOCSFEATURE");
-                rc = 1;
+
+            if (!is_fn) {
+                uint8_t tmod = 0, tcode = 0;
+                if (!parse_key_spec(argv[4], &tmod, &tcode)) {
+                    fprintf(stderr, "Error: Unknown target key '%s'.\n", argv[4]);
+                    close(fd);
+                    return 1;
+                }
+                buf[4] = tmod;
+                buf[5] = tcode;
+                buf[7] = KEY_LAYER_BASE;
+                if (hid_set_feature(fd, buf, sizeof(buf)) < 0) {
+                    perror("HIDIOCSFEATURE");
+                    rc = 1;
+                } else {
+                    if (save) {
+                        uint8_t sbuf[REPORT_VENDOR_TOTAL_LEN] = { REPORT_ID_VENDOR, CMD08_GPL_FLASH_OP, FLASH_OP_SAVE_ALL };
+                        hid_set_feature(fd, sbuf, sizeof(sbuf));
+                        usleep(45000);
+                    }
+                    char tmp[32];
+                    printf("Remapped Base slot %d (col %d %s, row %d %s) -> %s (mod=0x%02X, code=0x%02X)%s.\n",
+                           slot, slot / 6, k_col_pins[slot / 6], slot % 6, k_row_pins[slot % 6],
+                           lookup_key_label(tmod, tcode, tmp, sizeof(tmp)), tmod, tcode,
+                           save ? " (saved to EEPROM)" : "");
+                }
             } else {
-                char tmp[32];
-                printf("Remapped slot %d (col %d %s, row %d %s) -> %s (mod=0x%02X, code=0x%02X).\n",
-                       slot, slot / 6, k_col_pins[slot / 6], slot % 6, k_row_pins[slot % 6],
-                       lookup_key_label(tmod, tcode, tmp, sizeof(tmp)), tmod, tcode);
+                uint8_t fattr = 0, fcode = 0;
+                if (!parse_fn_spec(argv[4], &fattr, &fcode)) {
+                    fprintf(stderr, "Error: Invalid Fn binding '%s' (expected DEFAULT, NONE, MEDIA_*, or [MOD+]KEY e.g. LCTRL+C).\n", argv[4]);
+                    close(fd);
+                    return 1;
+                }
+                buf[3] = fattr;
+                buf[6] = fcode;
+                buf[7] = KEY_LAYER_FN;
+                if (hid_set_feature(fd, buf, sizeof(buf)) < 0) {
+                    perror("HIDIOCSFEATURE");
+                    rc = 1;
+                } else {
+                    if (save) {
+                        uint8_t sbuf[REPORT_VENDOR_TOTAL_LEN] = { REPORT_ID_VENDOR, CMD08_GPL_FLASH_OP, FLASH_OP_SAVE_ALL };
+                        hid_set_feature(fd, sbuf, sizeof(sbuf));
+                        usleep(45000);
+                    }
+                    char fntmp[64];
+                    printf("Remapped Fn-layer slot %d (col %d %s, row %d %s) -> %s (attr=0x%02X, code=0x%02X)%s.\n",
+                           slot, slot / 6, k_col_pins[slot / 6], slot % 6, k_row_pins[slot % 6],
+                           format_fn_binding(fattr, fcode, fntmp, sizeof(fntmp)), fattr, fcode,
+                           save ? " (saved to EEPROM)" : "");
+                }
             }
         } else {
             print_usage(argv[0]);

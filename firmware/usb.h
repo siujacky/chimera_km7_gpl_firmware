@@ -14,7 +14,6 @@ extern volatile __data  uint8_t g_usb_configured;
 extern volatile __data  uint8_t g_usb_boot_protocol;
 extern volatile __data  uint8_t g_usb_leds;
 extern volatile __data  uint8_t g_usb_isp_requested;
-extern volatile __xdata uint8_t g_usb_rgb_dirty;
 extern volatile __xdata uint8_t g_usb_rgb_flush_now;
 extern volatile __xdata uint8_t g_usb_ka_cfg_updated;
 extern volatile __xdata uint8_t g_usb_flash_op;

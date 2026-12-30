@@ -135,15 +135,23 @@ static void set_cd_atomic(__xdata uint16_t *dst, uint16_t val)
     *dst = val;
     EA   = saved_ea;
 }
+static __xdata uint8_t *ka_led_ptr(uint8_t is_numlock)
+{
+    return is_numlock ? &g_ka_cfg.numlock_led_zone : &g_ka_cfg.mouse_led_zone;
+}
+
+static void load_ka_led_globals(const __xdata uint8_t *led, uint8_t dim)
+{
+    g_rgb_r = dim ? (uint8_t)(led[1] >> 2) : led[1];
+    g_rgb_g = dim ? (uint8_t)(led[2] >> 2) : led[2];
+    g_rgb_b = dim ? (uint8_t)(led[3] >> 2) : led[3];
+}
+
 static void preview_ka_zone(uint8_t is_numlock)
 {
-    if (is_numlock) {
-        rgb_preview_zone(g_ka_cfg.numlock_led_zone,
-                         g_ka_cfg.numlock_led_r, g_ka_cfg.numlock_led_g, g_ka_cfg.numlock_led_b);
-    } else {
-        rgb_preview_zone(g_ka_cfg.mouse_led_zone,
-                         g_ka_cfg.mouse_led_r, g_ka_cfg.mouse_led_g, g_ka_cfg.mouse_led_b);
-    }
+    const __xdata uint8_t *led = ka_led_ptr(is_numlock);
+    load_ka_led_globals(led, 0u);
+    rgb_preview_zone_g(led[0]);
 }
 
 void keepawake_start_demo(void)
@@ -190,6 +198,14 @@ void keepawake_start_numlock_pulse(void)
     rgb_mark_dirty();
 }
 
+static void preview_red_zone(uint8_t z)
+{
+    g_rgb_r = 255u;
+    g_rgb_g = 0u;
+    g_rgb_b = 0u;
+    rgb_preview_zone_g(z);
+}
+
 void keepawake_toggle_mouse(void)
 {
     g_ka_cfg.flags ^= KA_FLAG_MOUSE_EN;
@@ -198,18 +214,20 @@ void keepawake_toggle_mouse(void)
     if (g_ka_cfg.flags & KA_FLAG_MOUSE_EN) {
         keepawake_start_demo();
     } else {
-        rgb_preview_zone(g_ka_cfg.mouse_led_zone, 255u, 0u, 0u);
+        preview_red_zone(g_ka_cfg.mouse_led_zone);
     }
 }
 
 void keepawake_toggle_boot_demo(void)
 {
+    uint8_t on;
     g_ka_cfg.flags ^= KA_FLAG_BOOT_DEMO;
+    on = (uint8_t)(g_ka_cfg.flags & KA_FLAG_BOOT_DEMO);
     nvm_mark_dirty(NVM_DIRTY_SETTINGS);
-    rgb_preview_zone(g_ka_cfg.mouse_led_zone,
-                     (g_ka_cfg.flags & KA_FLAG_BOOT_DEMO) ? 0u : 255u,
-                     (g_ka_cfg.flags & KA_FLAG_BOOT_DEMO) ? 255u : 30u,
-                     (g_ka_cfg.flags & KA_FLAG_BOOT_DEMO) ? 60u : 0u);
+    g_rgb_r = on ? 0u : 255u;
+    g_rgb_g = on ? 255u : 30u;
+    g_rgb_b = on ? 60u : 0u;
+    rgb_preview_zone_g(g_ka_cfg.mouse_led_zone);
 }
 
 void keepawake_toggle_numlock(void)
@@ -220,12 +238,14 @@ void keepawake_toggle_numlock(void)
     if (g_ka_cfg.flags & KA_FLAG_NUMLOCK_EN) {
         keepawake_start_numlock_pulse();
     } else {
-        rgb_preview_zone(g_ka_cfg.numlock_led_zone, 255u, 0u, 0u);
+        preview_red_zone(g_ka_cfg.numlock_led_zone);
     }
 }
 
-static uint16_t step_preset_u16(uint16_t cur, const __code uint16_t *tbl, uint8_t n, int8_t dir)
+static uint16_t step_preset_u16(uint16_t cur, uint8_t is_range, int8_t dir)
 {
+    const __code uint16_t *tbl = is_range ? k_range_presets : k_interval_presets;
+    uint8_t n = is_range ? 7u : 6u;
     uint8_t i;
     if (dir > 0) {
         for (i = 0u; i < n; i++) {
@@ -241,7 +261,7 @@ static uint16_t step_preset_u16(uint16_t cur, const __code uint16_t *tbl, uint8_
 
 void keepawake_step_mouse_range(int8_t dir)
 {
-    g_ka_cfg.mouse_step_px = step_preset_u16(g_ka_cfg.mouse_step_px, k_range_presets, 7u, dir);
+    g_ka_cfg.mouse_step_px = step_preset_u16(g_ka_cfg.mouse_step_px, 1u, dir);
     keepawake_on_cfg_updated();
     nvm_mark_dirty(NVM_DIRTY_SETTINGS);
     preview_ka_zone(0u);
@@ -250,11 +270,8 @@ void keepawake_step_mouse_range(int8_t dir)
 
 void keepawake_step_interval(uint8_t is_numlock, int8_t dir)
 {
-    if (is_numlock) {
-        g_ka_cfg.numlock_interval_sec = step_preset_u16(g_ka_cfg.numlock_interval_sec, k_interval_presets, 6u, dir);
-    } else {
-        g_ka_cfg.mouse_interval_sec = step_preset_u16(g_ka_cfg.mouse_interval_sec, k_interval_presets, 6u, dir);
-    }
+    __xdata uint16_t *iv = is_numlock ? &g_ka_cfg.numlock_interval_sec : &g_ka_cfg.mouse_interval_sec;
+    *iv = step_preset_u16(*iv, 0u, dir);
     keepawake_on_cfg_updated();
     nvm_mark_dirty(NVM_DIRTY_SETTINGS);
     preview_ka_zone(is_numlock);
@@ -262,38 +279,34 @@ void keepawake_step_interval(uint8_t is_numlock, int8_t dir)
 
 void keepawake_step_zone(uint8_t is_numlock, int8_t dir)
 {
-    uint8_t z = is_numlock ? g_ka_cfg.numlock_led_zone : g_ka_cfg.mouse_led_zone;
+    __xdata uint8_t *led = ka_led_ptr(is_numlock);
+    uint8_t z = led[0];
     if (dir > 0) {
-        z = (uint8_t)((z + 1u) % CHIMERA_RGB_ZONES);
+        z++;
+        if (z >= CHIMERA_RGB_ZONES) {
+            z = 0u;
+        }
     } else {
         z = (z == 0u) ? (uint8_t)(CHIMERA_RGB_ZONES - 1u) : (uint8_t)(z - 1u);
     }
-    if (is_numlock) {
-        g_ka_cfg.numlock_led_zone = z;
-    } else {
-        g_ka_cfg.mouse_led_zone = z;
-    }
+    led[0] = z;
     nvm_mark_dirty(NVM_DIRTY_SETTINGS);
     preview_ka_zone(is_numlock);
 }
 
 void keepawake_cycle_color(uint8_t is_numlock)
 {
-    if (is_numlock) {
-        s_ncol_idx = (uint8_t)((s_ncol_idx + 1u) % RGB_PRESET_COLORS);
-        rgb_load_preset(s_ncol_idx);
-        g_ka_cfg.numlock_led_r = g_rgb_r;
-        g_ka_cfg.numlock_led_g = g_rgb_g;
-        g_ka_cfg.numlock_led_b = g_rgb_b;
-    } else {
-        s_mcol_idx = (uint8_t)((s_mcol_idx + 1u) % RGB_PRESET_COLORS);
-        rgb_load_preset(s_mcol_idx);
-        g_ka_cfg.mouse_led_r = g_rgb_r;
-        g_ka_cfg.mouse_led_g = g_rgb_g;
-        g_ka_cfg.mouse_led_b = g_rgb_b;
+    __xdata uint8_t *led = ka_led_ptr(is_numlock);
+    __xdata uint8_t *ci  = is_numlock ? &s_ncol_idx : &s_mcol_idx;
+    if (++(*ci) >= RGB_PRESET_COLORS) {
+        *ci = 0u;
     }
+    rgb_load_preset(*ci);
+    led[1] = g_rgb_r;
+    led[2] = g_rgb_g;
+    led[3] = g_rgb_b;
     nvm_mark_dirty(NVM_DIRTY_SETTINGS);
-    preview_ka_zone(is_numlock);
+    rgb_preview_zone_g(led[0]);
 }
 
 void keepawake_tick_1ms(void)
@@ -441,43 +454,38 @@ uint8_t keepawake_numlock_led_state(void)
 
 void keepawake_apply_rgb_overlay(void)
 {
-    uint8_t mz = g_ka_cfg.mouse_led_zone;
-    uint8_t nz = g_ka_cfg.numlock_led_zone;
+    const __xdata uint8_t *mled = &g_ka_cfg.mouse_led_zone;
+    const __xdata uint8_t *nled = &g_ka_cfg.numlock_led_zone;
 
     if (s_demo_active || s_mpulse_active || (g_ka_cfg.flags & KA_FLAG_MOUSE_EN)) {
         if (s_demo_active) {
-            if      (s_demo_leg == 0u) { g_rgb_r = g_ka_cfg.mouse_led_r; g_rgb_g = g_ka_cfg.mouse_led_g; g_rgb_b = g_ka_cfg.mouse_led_b; }
-            else if (s_demo_leg == 1u) { g_rgb_r = 0u;   g_rgb_g = 255u; g_rgb_b = 220u; }
+            load_ka_led_globals(mled, 0u);
+            if      (s_demo_leg == 1u) { g_rgb_r = 0u;   g_rgb_g = 255u; g_rgb_b = 220u; }
             else if (s_demo_leg == 2u) { g_rgb_r = 255u; g_rgb_g = 220u; g_rgb_b = 0u; }
-            else                       { g_rgb_r = 255u; g_rgb_g = 255u; g_rgb_b = 255u; }
+            else if (s_demo_leg >= 3u) { g_rgb_r = 255u; g_rgb_g = 255u; g_rgb_b = 255u; }
         } else if (s_mpulse_active) {
-            if (s_mpulse_phase == 0u || s_mpulse_phase == 3u) {
-                g_rgb_r = g_ka_cfg.mouse_led_r; g_rgb_g = g_ka_cfg.mouse_led_g; g_rgb_b = g_ka_cfg.mouse_led_b;
-            } else {
-                g_rgb_r = (uint8_t)(255u - g_ka_cfg.mouse_led_r);
+            load_ka_led_globals(mled, 0u);
+            if (s_mpulse_phase == 1u || s_mpulse_phase == 2u) {
+                g_rgb_r = (uint8_t)(255u - mled[1]);
                 g_rgb_g = 255u;
-                g_rgb_b = (uint8_t)(255u - g_ka_cfg.mouse_led_b);
+                g_rgb_b = (uint8_t)(255u - mled[3]);
             }
         } else {
-            g_rgb_r = (uint8_t)(g_ka_cfg.mouse_led_r >> 2);
-            g_rgb_g = (uint8_t)(g_ka_cfg.mouse_led_g >> 2);
-            g_rgb_b = (uint8_t)(g_ka_cfg.mouse_led_b >> 2);
+            load_ka_led_globals(mled, 1u);
         }
-        rgb_set_zone_from_globals(mz);
+        rgb_set_zone_from_globals(mled[0]);
     }
 
     if (s_npulse_active || (g_ka_cfg.flags & KA_FLAG_NUMLOCK_EN)) {
         if (s_npulse_active) {
             if ((s_npulse_step & 1u) == 0u) {
-                g_rgb_r = g_ka_cfg.numlock_led_r; g_rgb_g = g_ka_cfg.numlock_led_g; g_rgb_b = g_ka_cfg.numlock_led_b;
+                load_ka_led_globals(nled, 0u);
             } else {
                 g_rgb_r = 0u; g_rgb_g = 0u; g_rgb_b = 0u;
             }
         } else {
-            g_rgb_r = (uint8_t)(g_ka_cfg.numlock_led_r >> 2);
-            g_rgb_g = (uint8_t)(g_ka_cfg.numlock_led_g >> 2);
-            g_rgb_b = (uint8_t)(g_ka_cfg.numlock_led_b >> 2);
+            load_ka_led_globals(nled, 1u);
         }
-        rgb_set_zone_from_globals(nz);
+        rgb_set_zone_from_globals(nled[0]);
     }
 }

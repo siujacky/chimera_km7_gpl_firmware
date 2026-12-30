@@ -20,8 +20,9 @@ extern volatile __data uint8_t g_nvm_dirty;
 extern __xdata  uint8_t g_nvm_save_gen;
 extern __xdata  uint8_t g_nvm_active_slot; /* 0..31, or 0xFF if blank/defaults */
 
+#define nvm_mark_dirty(mask) do { g_nvm_dirty |= (uint8_t)(mask); } while (0)
+
 void nvm_init(void);
-void nvm_mark_dirty(uint8_t mask);
 
 /* Fast 32-byte journal-only commit used when Keyboard Lock/Unlock state toggles */
 void nvm_write_journal_only(void);

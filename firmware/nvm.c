@@ -13,6 +13,7 @@
 #include "usb.h"
 #include "security.h"
 #include "macro.h"
+#include "typer.h"
 
 volatile __data uint8_t g_nvm_dirty;
 __xdata  uint8_t g_nvm_save_gen;
@@ -29,9 +30,13 @@ static uint8_t calc_rec_checksum(const __xdata uint8_t *buf)
     return acc;
 }
 
-static uint8_t is_code_slot_valid(uint16_t addr)
+static const __code uint8_t *journal_slot_ptr(uint8_t s)
 {
-    const __code uint8_t *p = (const __code uint8_t *)addr;
+    return (const __code uint8_t *)(uint16_t)(FLASH_JOURNAL_ADDR + ((uint16_t)s << 5));
+}
+
+static uint8_t is_code_slot_valid(const __code uint8_t *p)
+{
     uint8_t i, k = 0u, acc = 0x3Cu;
 
     if (p[0] != 0xA5u || p[1] != 0x5Au) {
@@ -44,9 +49,8 @@ static uint8_t is_code_slot_valid(uint16_t addr)
 }
 
 /* SH68F903A SSP sector erase clears bytes to 0x00; byte program sets bits 0 -> 1 */
-static uint8_t is_code_slot_erased(uint16_t addr)
+static uint8_t is_code_slot_erased(const __code uint8_t *p)
 {
-    const __code uint8_t *p = (const __code uint8_t *)addr;
     uint8_t i;
     for (i = 0u; i < FLASH_JOURNAL_SLOT_SIZE; i++) {
         if (p[i] != 0x00u) {
@@ -61,8 +65,7 @@ static uint8_t find_latest_journal_slot(void)
     uint8_t s;
     uint8_t latest = 0xFFu;
     for (s = 0u; s < FLASH_JOURNAL_SLOTS; s++) {
-        uint16_t addr = (uint16_t)(FLASH_JOURNAL_ADDR + (uint16_t)s * FLASH_JOURNAL_SLOT_SIZE);
-        if (is_code_slot_valid(addr)) {
+        if (is_code_slot_valid(journal_slot_ptr(s))) {
             latest = s;
         }
     }
@@ -86,16 +89,17 @@ static void pack_current_settings(uint8_t seq)
         s_rec_buf[12u + i] = ka_raw[i];
     }
     s_rec_buf[27] = g_rgb_edit_zone;
-    /* Encode lock_slot ^ 0xFF so v2.3 records (0x00) decode as 0xFF = SECURITY_SLOT_NONE */
+    /* Encode lock_slot ^ 0xFF so v2.3 records (0x00) decode as 0xFF = SECURITY_SLOT_NONE;
+     * pack typer_delay_ms (1..20) in bits 2..7 of [29] so v2.4 records (0) decode as default 2ms. */
     s_rec_buf[28] = (uint8_t)(g_sec_lock_slot ^ 0xFFu);
-    s_rec_buf[29] = g_sec_lock_use_fn ? 1u : 0u;
+    s_rec_buf[29] = (uint8_t)((g_sec_lock_use_fn ? 1u : 0u) | (uint8_t)(g_typer_delay_ms << 2));
     s_rec_buf[30] = (g_kbd_locked && g_sec_pwd_len > 0u) ? 1u : 0u;
     s_rec_buf[31] = calc_rec_checksum(s_rec_buf);
 }
 
 static void apply_journal_slot(uint8_t slot)
 {
-    const __code uint8_t *p = (const __code uint8_t *)(FLASH_JOURNAL_ADDR + (uint16_t)slot * FLASH_JOURNAL_SLOT_SIZE);
+    const __code uint8_t *p = journal_slot_ptr(slot);
     __xdata uint8_t *rgb_raw = (__xdata uint8_t *)&g_rgb_cfg.mode;
     __xdata uint8_t *ka_raw  = (__xdata uint8_t *)&g_ka_cfg;
     uint8_t i, lslot;
@@ -122,16 +126,13 @@ static void apply_journal_slot(uint8_t slot)
 
     lslot             = (uint8_t)(p[28] ^ 0xFFu);
     g_sec_lock_slot   = (lslot < CHIMERA_KEYMAP_SLOTS && lslot != CHIMERA_SLOT_FN) ? lslot : SECURITY_SLOT_NONE;
-    g_sec_lock_use_fn = p[29] ? 1u : 0u;
+    g_sec_lock_use_fn = (p[29] & 1u) ? 1u : 0u;
+    i                 = (uint8_t)(p[29] >> 2);
+    g_typer_delay_ms  = (i >= TYPER_DELAY_MIN_MS && i <= TYPER_DELAY_MAX_MS) ? i : TYPER_DELAY_DEFAULT_MS;
     g_kbd_locked      = (p[30] && g_sec_pwd_len > 0u) ? 1u : 0u;
 
     keepawake_on_cfg_updated();
     rgb_mark_dirty();
-}
-
-void nvm_mark_dirty(uint8_t mask)
-{
-    g_nvm_dirty |= mask;
 }
 
 void nvm_init(void)
@@ -144,6 +145,7 @@ void nvm_init(void)
     keepawake_init();
     security_init();
     macro_init();
+    typer_reset_defaults();
     rgb_init();
 
     if (g_nvm_active_slot != 0xFFu) {
@@ -162,6 +164,7 @@ void nvm_reload_all(void)
     keepawake_reset_defaults();
     security_load_pwd_from_flash();
     macro_load_from_flash();
+    typer_reset_defaults();
     rgb_load_custom_zones_from_flash();
 
     g_nvm_active_slot = find_latest_journal_slot();
@@ -179,7 +182,7 @@ void nvm_write_journal_only(void)
     uint8_t need_write = 1u;
 
     if (g_nvm_active_slot != 0xFFu) {
-        const __code uint8_t *cur = (const __code uint8_t *)(FLASH_JOURNAL_ADDR + (uint16_t)g_nvm_active_slot * FLASH_JOURNAL_SLOT_SIZE);
+        const __code uint8_t *cur = journal_slot_ptr(g_nvm_active_slot);
         pack_current_settings(g_nvm_save_gen);
         need_write = 0u;
         for (i = 3u; i <= 30u; i++) {
@@ -200,17 +203,15 @@ void nvm_write_journal_only(void)
     pack_current_settings(next_gen);
 
     target_slot = (g_nvm_active_slot == 0xFFu) ? 0u : (uint8_t)(g_nvm_active_slot + 1u);
-    addr = (uint16_t)(FLASH_JOURNAL_ADDR + (uint16_t)target_slot * FLASH_JOURNAL_SLOT_SIZE);
-    if (target_slot >= FLASH_JOURNAL_SLOTS || !is_code_slot_erased(addr)) {
+    addr = (uint16_t)journal_slot_ptr(target_slot);
+    if (target_slot >= FLASH_JOURNAL_SLOTS || !is_code_slot_erased((const __code uint8_t *)addr)) {
         ssp_erase_sector(FLASH_JOURNAL_SECTOR_0);
         ssp_erase_sector(FLASH_JOURNAL_SECTOR_1);
         target_slot = 0u;
         addr = FLASH_JOURNAL_ADDR;
     }
 
-    for (i = 0u; i < FLASH_JOURNAL_SLOT_SIZE; i++) {
-        ssp_write_byte((uint16_t)(addr + i), s_rec_buf[i]);
-    }
+    ssp_write_xdata_nz(addr, s_rec_buf, FLASH_JOURNAL_SLOT_SIZE);
     g_nvm_active_slot = target_slot;
     g_nvm_save_gen    = next_gen;
 }

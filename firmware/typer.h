@@ -13,7 +13,11 @@
 
 #include <stdint.h>
 
+extern __xdata uint8_t g_typer_delay_ms;
+
 void    typer_init(void);
+void    typer_reset_defaults(void);
+void    typer_step_speed(int8_t dir);
 void    typer_start_config(void);
 void    typer_start_guide(void);
 void    typer_start_xdata(const __xdata uint8_t *buf, uint16_t len);

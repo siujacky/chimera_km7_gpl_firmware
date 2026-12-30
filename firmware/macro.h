@@ -41,7 +41,6 @@ void    macro_load_from_flash(void);
 void    macro_save_to_flash(void);
 void    macro_refresh_count(void);
 
-uint8_t macro_count_used(void);
 uint8_t macro_try_trigger(uint8_t kc);
 void    macro_play_slot(uint8_t idx);
 

@@ -16,12 +16,12 @@ extern __xdata uint8_t g_keymap[CHIMERA_KEYMAP_TABLE_LEN][4];
 
 void     ssp_erase_sector(uint8_t sector_512b);
 void     ssp_write_byte(uint16_t addr, uint8_t val);
+void     ssp_write_xdata_nz(uint16_t addr, const __xdata uint8_t *src, uint16_t len);
 
 void     keymap_init(void);
 void     keymap_reset_defaults(void);
 void     keymap_save_to_flash(void);
 uint8_t  keymap_count_custom_slots(void);
-uint8_t  keymap_is_slot_custom(uint8_t slot);
-uint16_t keymap_fn_consumer_usage(uint8_t hid_code);
+uint16_t keymap_consumer_usage_by_idx(uint8_t idx);
 
 #endif /* CHIMERA_KM7_KEYMAP_H */
