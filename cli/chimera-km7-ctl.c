@@ -292,7 +292,7 @@ static int cmd_info(int fd, const char *devpath)
     printf("USB Name    : %s (VID:PID %04x:%04x)\n", raw_name, CHIMERA_VID, CHIMERA_PID);
     printf("Signature   : %02X %02X | RGB Zones: %u\n", rx[1], rx[2], rx[3]);
     if (is_gpl) {
-        printf("Firmware    : Chimera KM7 Open-Source GPLv3 v%u.%u\n", rx[4], rx[5]);
+        printf("Firmware    : Chimera KM7 Open-Source GPLv3 v%u.%u (True-1000 Hz Eager Debounce)\n", rx[4], rx[5]);
         printf("RGB Mode    : %s (%u) | Brightness: %u/4 | Speed: %u/4\n",
                mode_to_str(rx[6]), rx[6], rx[7], rx[8]);
         printf("Static RGB  : #%02X%02X%02X (preset %u)%s\n",
@@ -307,6 +307,16 @@ static int cmd_info(int fd, const char *devpath)
                rx[20] ? "UNSAVED CHANGES (Press Fn+S or run 'save')"
                       : (rx[19] ? "SAVED" : "FACTORY_DEFAULT (Press Fn+S or run 'save')"),
                rx[19], rx[20], rx[21]);
+        if (rx[4] > 2 || (rx[4] == 2 && rx[5] >= 4)) {
+            uint8_t locked = (rx[13] & STATUS_FLAG_KBD_LOCKED) ? 1u : 0u;
+            printf("Kbd Lock    : %s | Password=%s",
+                   locked ? "LOCKED (3 LEDs Flashing — Type Password + Enter on Keyboard!)" : "UNLOCKED",
+                   rx[23] ? "SET" : "NONE");
+            if (rx[23]) printf(" (%u keys)", rx[23]);
+            if (rx[22] == SECURITY_SLOT_NONE) printf(" | Trigger=Fn+Delete\n");
+            else printf(" | Trigger=%sSlot %u\n", rx[25] ? "Fn+" : "", rx[22]);
+            printf("Text Macros : %u/%u active (run 'macro list' to inspect)\n", rx[24], MACRO_SLOTS);
+        }
 
         uint8_t kq[REPORT_VENDOR_TOTAL_LEN] = {0};
         uint8_t krx[REPORT_VENDOR_TOTAL_LEN] = {0};
@@ -415,10 +425,111 @@ static int find_slot_by_key(int fd, uint8_t mod, uint8_t code)
     return -1;
 }
 
+/* Convert ASCII password character to base US-QWERTY HID keycode (0x04..0x38) */
+static uint8_t ascii_char_to_base_kc(char ch)
+{
+    if (ch >= 'a' && ch <= 'z') return (uint8_t)(0x04u + (uint8_t)(ch - 'a'));
+    if (ch >= 'A' && ch <= 'Z') return (uint8_t)(0x04u + (uint8_t)(ch - 'A'));
+    if (ch >= '1' && ch <= '9') return (uint8_t)(0x1Eu + (uint8_t)(ch - '1'));
+    if (ch == '0') return 0x27u;
+    switch (ch) {
+    case ' ': return 0x2Cu;
+    case '-': case '_': return 0x2Du;
+    case '=': case '+': return 0x2Eu;
+    case '[': case '{': return 0x2Fu;
+    case ']': case '}': return 0x30u;
+    case '\\': case '|': return 0x31u;
+    case ';': case ':': return 0x33u;
+    case '\'': case '"': return 0x34u;
+    case '`': case '~': return 0x35u;
+    case ',': case '<': return 0x36u;
+    case '.': case '>': return 0x37u;
+    case '/': case '?': return 0x38u;
+    case '!': return 0x1Eu; case '@': return 0x1Fu; case '#': return 0x20u;
+    case '$': return 0x21u; case '%': return 0x22u; case '^': return 0x23u;
+    case '&': return 0x24u; case '*': return 0x25u; case '(': return 0x26u;
+    case ')': return 0x27u;
+    default:  return 0u;
+    }
+}
+
+static size_t unescape_macro_text(const char *src, uint8_t *dst, size_t max_len)
+{
+    size_t out = 0;
+    for (size_t i = 0; src[i] != '\0' && out < max_len; i++) {
+        if (src[i] == '\\' && src[i + 1] != '\0') {
+            char nx = src[++i];
+            if (nx == 'n') dst[out++] = (uint8_t)'\n';
+            else if (nx == 't') dst[out++] = (uint8_t)'\t';
+            else if (nx == '\\') dst[out++] = (uint8_t)'\\';
+            else dst[out++] = (uint8_t)nx;
+        } else {
+            dst[out++] = (uint8_t)src[i];
+        }
+    }
+    return out;
+}
+
+static int cmd_macro_list(int fd)
+{
+    uint8_t q[REPORT_VENDOR_TOTAL_LEN] = {0};
+    uint8_t sec[REPORT_VENDOR_TOTAL_LEN] = {0};
+    q[0] = REPORT_ID_VENDOR;
+    q[1] = CMD08_GPL_GET_SECURITY;
+    if (hid_set_feature(fd, q, sizeof(q)) < 0 ||
+        hid_get_feature(fd, REPORT_ID_VENDOR, sec, sizeof(sec)) < 0 ||
+        sec[1] != CMD08_GPL_GET_SECURITY) {
+        fprintf(stderr, "Error: Macro query requires GPLv3 firmware v2.4+.\n");
+        return 1;
+    }
+    if (sec[2]) {
+        printf("Keyboard is currently LOCKED — unlock on keyboard before reading macro text.\n");
+        return 0;
+    }
+    printf("Macro  Trigger (Fn+Key)   Len   Text\n");
+    printf("-----  ----------------   ---   ------------------------------------------------\n");
+    for (uint8_t idx = 0; idx < MACRO_SLOTS; idx++) {
+        uint8_t tk  = sec[8u + idx];
+        uint8_t len = sec[18u + idx];
+        char tmp[32];
+        if (!tk || !len) {
+            printf(" #%2u   (empty)              0   -\n", (unsigned)(idx + 1u));
+            continue;
+        }
+        uint8_t text[MACRO_TEXT_MAX + 1] = {0};
+        for (uint8_t off = 0; off < len; off = (uint8_t)(off + MACRO_CHUNK_MAX)) {
+            uint8_t mq[REPORT_VENDOR_TOTAL_LEN] = {0};
+            uint8_t mr[REPORT_VENDOR_TOTAL_LEN] = {0};
+            mq[0] = REPORT_ID_VENDOR;
+            mq[1] = CMD08_GPL_READ_MACRO;
+            mq[2] = idx;
+            mq[3] = off;
+            if (hid_set_feature(fd, mq, sizeof(mq)) < 0 ||
+                hid_get_feature(fd, REPORT_ID_VENDOR, mr, sizeof(mr)) < 0 ||
+                mr[1] != CMD08_GPL_READ_MACRO) {
+                break;
+            }
+            uint8_t cnt = mr[6];
+            for (uint8_t k = 0; k < cnt && (size_t)(off + k) < MACRO_TEXT_MAX; k++) {
+                text[off + k] = mr[7u + k];
+            }
+        }
+        printf(" #%2u   Fn + %-12s  %3u   \"", (unsigned)(idx + 1u),
+               lookup_key_label(0u, tk, tmp, sizeof(tmp)), len);
+        for (uint8_t k = 0; k < len; k++) {
+            if (text[k] == '\n') fputs("\\n", stdout);
+            else if (text[k] == '\t') fputs("\\t", stdout);
+            else fputc(text[k], stdout);
+        }
+        fputs("\"\n", stdout);
+    }
+    return 0;
+}
+
 static void print_usage(const char *prog)
 {
     printf(
-        "chimera-km7-ctl v2.2 (GPLv3) — Linux Control CLI for iBUYPOWER Chimera KM7 (3402:0301)\n\n"
+        "chimera-km7-ctl v2.4 (GPLv3) — Linux Control CLI for iBUYPOWER Chimera KM7 (3402:0301)\n\n"
         "Usage:\n"
         "  %s info\n"
         "  %s rgb mode <off|wave|static|breathe|spectrum|custom> [--brightness 0..4] [--speed 0..4] [--color RRGGBB] [--save]\n"
@@ -432,15 +543,24 @@ static void print_usage(const char *prog)
         "                   [--numlock-interval SEC] [--numlock-zone 0..23] [--numlock-color RRGGBB] [--save]\n"
         "  %s keepawake <demo|pulse-mouse|pulse-numlock|type-config|type-guide>\n"
         "  %s locks [--winlock on|off] [--wasd on|off] [--mute on|off] [--save]\n"
+        "  %s lock status\n"
+        "  %s lock set [--key <SLOT|KEY|NONE>] [--fn on|off] [--password <STR>] [--save]\n"
+        "  %s lock now\n"
+        "  %s macro list\n"
+        "  %s macro set <1..10> --key <KEY> --text \"<TEXT>\" [--save]\n"
+        "  %s macro clear <1..10> [--save]\n"
+        "  %s macro play <1..10>\n"
         "  %s keymap dump\n"
         "  %s keymap set <slot_0..125|FROM_KEY> <TO_KEY>\n"
-        "  %s save               (Explicitly save all live settings & keymap to EEPROM, same as Fn+S)\n"
+        "  %s save               (Explicitly save all live settings, macros, password & keymap, same as Fn+S)\n"
         "  %s reload             (Reload last saved profile from EEPROM, same as Fn+R)\n"
         "  %s reset [--save]     (Reset defaults in RAM; add --save to write defaults to EEPROM)\n"
         "  %s type-config        (Have keyboard type out live config as text, same as Fn+P)\n"
         "  %s type-guide         (Have keyboard type out Quick Guide as text, same as Fn+H)\n"
         "  %s bootloader\n",
-        prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog, prog);
+        prog, prog, prog, prog, prog, prog, prog, prog, prog, prog,
+        prog, prog, prog, prog, prog, prog, prog, prog, prog, prog,
+        prog, prog, prog, prog, prog);
 }
 
 int main(int argc, char **argv)
@@ -450,7 +570,7 @@ int main(int argc, char **argv)
         return 0;
     }
     if (!strcmp(argv[1], "-V") || !strcmp(argv[1], "--version")) {
-        printf("chimera-km7-ctl 2.2 (GNU GPLv3+)\n");
+        printf("chimera-km7-ctl 2.4 (GNU GPLv3+)\n");
         return 0;
     }
 
@@ -587,6 +707,7 @@ int main(int argc, char **argv)
                 perror("HIDIOCSFEATURE");
                 rc = 1;
             } else {
+                if (save) usleep(45000);
                 printf("RGB mode='%s' brightness=%u/4 speed=%u/4 color=#%02X%02X%02X%s\n",
                        mode_to_str((uint8_t)mode), br, spd, r, g, b,
                        save ? " (saved to flash)" : "");
@@ -707,6 +828,7 @@ int main(int argc, char **argv)
                 perror("HIDIOCSFEATURE");
                 rc = 1;
             } else {
+                if (save) usleep(45000);
                 printf("Updated keep-awake: Mouse=%s (%us, %upx, Z%u #%02X%02X%02X) | BootDemo=%s | NumLock=%s (%us, Z%u #%02X%02X%02X)%s\n",
                        (flags & KA_FLAG_MOUSE_EN) ? "ON" : "off", mint, mstep, mzone, mr, mg, mb,
                        (flags & KA_FLAG_BOOT_DEMO) ? "ON" : "off",
@@ -755,9 +877,224 @@ int main(int argc, char **argv)
             perror("HIDIOCSFEATURE");
             rc = 1;
         } else {
+            if (save) usleep(45000);
             printf("Updated locks: Win-Lock=%s, WASD-Swap=%s, RGB-Mute=%s%s\n",
                    winlock ? "ON" : "off", wasd ? "ON" : "off", muted ? "ON" : "off",
                    save ? " (saved to EEPROM)" : " (live in RAM; run 'save' or press Fn+S to persist)");
+        }
+    } else if (!strcmp(argv[1], "lock") && argc >= 3) {
+        if (!strcmp(argv[2], "status")) {
+            rc = cmd_info(fd, devpath);
+        } else if (!strcmp(argv[2], "now")) {
+            uint8_t tx[REPORT_VENDOR_TOTAL_LEN] = {0};
+            tx[0] = REPORT_ID_VENDOR;
+            tx[1] = CMD08_GPL_SET_SECURITY;
+            tx[2] = SEC_OP_LOCK_NOW;
+            if (hid_set_feature(fd, tx, sizeof(tx)) < 0) {
+                perror("HIDIOCSFEATURE");
+                rc = 1;
+            } else {
+                usleep(45000);
+                printf("Sent Keyboard Lock command (if password is set, 3 LEDs are now flashing; type password + Enter to unlock).\n");
+            }
+        } else if (!strcmp(argv[2], "set")) {
+            uint8_t q[REPORT_VENDOR_TOTAL_LEN] = { REPORT_ID_VENDOR, CMD08_GPL_GET_SECURITY };
+            uint8_t sec[REPORT_VENDOR_TOTAL_LEN] = {0};
+            if (hid_set_feature(fd, q, sizeof(q)) < 0 ||
+                hid_get_feature(fd, REPORT_ID_VENDOR, sec, sizeof(sec)) < 0 ||
+                sec[1] != CMD08_GPL_GET_SECURITY) {
+                fprintf(stderr, "Error: Keyboard Lock requires GPLv3 firmware v2.4+.\n");
+                close(fd);
+                return 1;
+            }
+            if (sec[2]) {
+                fprintf(stderr, "Error: Keyboard is currently LOCKED. Unlock on the keyboard first!\n");
+                close(fd);
+                return 1;
+            }
+            uint8_t lslot   = sec[4];
+            uint8_t use_fn  = sec[5];
+            bool set_trig   = false;
+            bool set_pwd    = false;
+            const char *pwd = NULL;
+            uint8_t save    = 0u;
+
+            for (int i = 3; i < argc; i++) {
+                if (!strcmp(argv[i], "--key") && i + 1 < argc) {
+                    const char *ks = argv[++i];
+                    set_trig = true;
+                    if (!strcasecmp(ks, "none") || !strcasecmp(ks, "off")) {
+                        lslot = SECURITY_SLOT_NONE;
+                    } else {
+                        char *end = NULL;
+                        long sv = strtol(ks, &end, 10);
+                        if (end && *end == '\0' && sv >= 0 && sv < (long)CHIMERA_KEYMAP_SLOTS) {
+                            lslot = (uint8_t)sv;
+                        } else {
+                            uint8_t km = 0, kc = 0;
+                            int found = parse_key_spec(ks, &km, &kc) ? find_slot_by_key(fd, km, kc) : -1;
+                            if (found < 0 || found == (int)CHIMERA_SLOT_FN) {
+                                fprintf(stderr, "Error: Unknown lock key '%s'.\n", ks);
+                                close(fd);
+                                return 1;
+                            }
+                            lslot = (uint8_t)found;
+                        }
+                    }
+                } else if (!strcmp(argv[i], "--fn") && i + 1 < argc) {
+                    const char *v = argv[++i];
+                    set_trig = true;
+                    use_fn = (!strcasecmp(v, "on") || !strcmp(v, "1")) ? 1u : 0u;
+                } else if (!strcmp(argv[i], "--password") && i + 1 < argc) {
+                    pwd = argv[++i];
+                    set_pwd = true;
+                } else if (!strcmp(argv[i], "--save")) {
+                    save = 1u;
+                }
+            }
+
+            if (set_pwd) {
+                uint8_t tx[REPORT_VENDOR_TOTAL_LEN] = {0};
+                uint8_t plen = 0u;
+                tx[0] = REPORT_ID_VENDOR;
+                tx[1] = CMD08_GPL_SET_SECURITY;
+                tx[2] = SEC_OP_SET_PASSWORD;
+                for (size_t k = 0; pwd[k] != '\0'; k++) {
+                    uint8_t kc = ascii_char_to_base_kc(pwd[k]);
+                    if (!kc || plen >= SECURITY_PWD_MAX) {
+                        fprintf(stderr, "Error: Password must be 0..16 standard keyboard characters.\n");
+                        close(fd);
+                        return 1;
+                    }
+                    tx[5u + plen++] = kc;
+                }
+                tx[3] = plen;
+                tx[4] = (!set_trig && save) ? 1u : 0u;
+                if (hid_set_feature(fd, tx, sizeof(tx)) < 0) {
+                    perror("HIDIOCSFEATURE(SET_PASSWORD)");
+                    close(fd);
+                    return 1;
+                }
+                if (!set_trig && save) usleep(45000);
+                printf("Updated unlock password (%u keys)%s.\n", plen,
+                       (!set_trig && save) ? " and saved to EEPROM" : "");
+            }
+            if (set_trig) {
+                uint8_t tx[REPORT_VENDOR_TOTAL_LEN] = {0};
+                tx[0] = REPORT_ID_VENDOR;
+                tx[1] = CMD08_GPL_SET_SECURITY;
+                tx[2] = SEC_OP_SET_TRIGGER;
+                tx[3] = lslot;
+                tx[4] = use_fn;
+                tx[5] = save;
+                if (hid_set_feature(fd, tx, sizeof(tx)) < 0) {
+                    perror("HIDIOCSFEATURE(SET_TRIGGER)");
+                    rc = 1;
+                } else {
+                    if (save) usleep(45000);
+                    if (lslot == SECURITY_SLOT_NONE) {
+                        printf("Lock trigger set to built-in Fn+Delete only%s.\n", save ? " (saved to EEPROM)" : "");
+                    } else {
+                        printf("Lock trigger set to %sSlot %u%s.\n", use_fn ? "Fn+" : "", lslot,
+                               save ? " (saved to EEPROM)" : "");
+                    }
+                }
+            }
+        } else {
+            print_usage(argv[0]);
+            rc = 1;
+        }
+    } else if (!strcmp(argv[1], "macro") && argc >= 3) {
+        if (!strcmp(argv[2], "list")) {
+            rc = cmd_macro_list(fd);
+        } else if ((!strcmp(argv[2], "play") || !strcmp(argv[2], "clear")) && argc >= 4) {
+            int mnum = atoi(argv[3]);
+            if (mnum < 1 || mnum > (int)MACRO_SLOTS) {
+                fprintf(stderr, "Macro index must be 1..10.\n");
+                close(fd);
+                return 1;
+            }
+            uint8_t idx = (uint8_t)(mnum - 1);
+            if (!strcmp(argv[2], "play")) {
+                uint8_t tx[REPORT_VENDOR_TOTAL_LEN] = { REPORT_ID_VENDOR, CMD08_GPL_PLAY_MACRO, idx };
+                if (hid_set_feature(fd, tx, sizeof(tx)) < 0) { perror("HIDIOCSFEATURE"); rc = 1; }
+                else printf("Playing Macro #%d...\n", mnum);
+            } else {
+                uint8_t save = (argc >= 5 && !strcmp(argv[4], "--save")) ? 1u : 0u;
+                uint8_t tx[REPORT_VENDOR_TOTAL_LEN] = {0};
+                tx[0] = REPORT_ID_VENDOR;
+                tx[1] = CMD08_GPL_WRITE_MACRO;
+                tx[2] = idx;
+                tx[31] = save;
+                if (hid_set_feature(fd, tx, sizeof(tx)) < 0) { perror("HIDIOCSFEATURE"); rc = 1; }
+                else {
+                    if (save) usleep(45000);
+                    printf("Cleared Macro #%d%s.\n", mnum, save ? " (saved to EEPROM)" : "");
+                }
+            }
+        } else if (!strcmp(argv[2], "set") && argc >= 4) {
+            int mnum = atoi(argv[3]);
+            if (mnum < 1 || mnum > (int)MACRO_SLOTS) {
+                fprintf(stderr, "Macro index must be 1..10.\n");
+                close(fd);
+                return 1;
+            }
+            uint8_t idx = (uint8_t)(mnum - 1);
+            const char *key_str = NULL;
+            const char *txt_str = NULL;
+            uint8_t save = 0u;
+            for (int i = 4; i < argc; i++) {
+                if (!strcmp(argv[i], "--key") && i + 1 < argc) key_str = argv[++i];
+                else if (!strcmp(argv[i], "--text") && i + 1 < argc) txt_str = argv[++i];
+                else if (!strcmp(argv[i], "--save")) save = 1u;
+            }
+            if (!key_str || !txt_str) {
+                fprintf(stderr, "Usage: %s macro set <1..10> --key <KEY> --text \"<TEXT>\" [--save]\n", argv[0]);
+                close(fd);
+                return 1;
+            }
+            uint8_t km = 0, tk = 0;
+            if (!parse_key_spec(key_str, &km, &tk) || tk == 0u) {
+                fprintf(stderr, "Error: Trigger '%s' must be a non-modifier key (e.g., Q, KP_1, F1).\n", key_str);
+                close(fd);
+                return 1;
+            }
+            uint8_t raw_txt[MACRO_TEXT_MAX] = {0};
+            size_t tlen = unescape_macro_text(txt_str, raw_txt, MACRO_TEXT_MAX);
+            if (tlen == 0) {
+                fprintf(stderr, "Error: Macro text must be 1..96 characters (use 'macro clear' to empty).\n");
+                close(fd);
+                return 1;
+            }
+            for (size_t off = 0; off < tlen; off += MACRO_CHUNK_MAX) {
+                uint8_t chunk = (uint8_t)((tlen - off > MACRO_CHUNK_MAX) ? MACRO_CHUNK_MAX : (tlen - off));
+                bool is_last  = (off + chunk >= tlen);
+                uint8_t tx[REPORT_VENDOR_TOTAL_LEN] = {0};
+                tx[0] = REPORT_ID_VENDOR;
+                tx[1] = CMD08_GPL_WRITE_MACRO;
+                tx[2] = idx;
+                tx[3] = (uint8_t)off;
+                tx[4] = tk;
+                tx[5] = (uint8_t)tlen;
+                tx[6] = chunk;
+                memcpy(&tx[7], &raw_txt[off], chunk);
+                tx[31] = (is_last && save) ? 1u : 0u;
+                if (hid_set_feature(fd, tx, sizeof(tx)) < 0) {
+                    perror("HIDIOCSFEATURE(WRITE_MACRO)");
+                    rc = 1;
+                    break;
+                }
+            }
+            if (!rc) {
+                if (save) usleep(45000);
+                char tmp[32];
+                printf("Stored Macro #%d -> Fn + %s (%zu chars)%s.\n", mnum,
+                       lookup_key_label(0u, tk, tmp, sizeof(tmp)), tlen,
+                       save ? " (saved to EEPROM)" : " (live in RAM; run 'save' or press Fn+S to persist)");
+            }
+        } else {
+            print_usage(argv[0]);
+            rc = 1;
         }
     } else if (!strcmp(argv[1], "keymap") && argc >= 3) {
         if (!strcmp(argv[2], "dump")) {
@@ -815,7 +1152,8 @@ int main(int argc, char **argv)
             perror("HIDIOCSFEATURE");
             rc = 1;
         } else {
-            printf("Saved all live settings, 24-zone RGB, and keymap to SH68F903A EEPROM.\n");
+            usleep(45000); /* Allow SH68F903A SSP sector erase/program (~20 ms) to finish cleanly */
+            printf("Saved all live settings, macros, password, 24-zone RGB, and keymap to SH68F903A EEPROM.\n");
         }
     } else if (!strcmp(argv[1], "reload")) {
         uint8_t buf[REPORT_VENDOR_TOTAL_LEN] = {0};
@@ -826,6 +1164,7 @@ int main(int argc, char **argv)
             perror("HIDIOCSFEATURE");
             rc = 1;
         } else {
+            usleep(20000);
             printf("Reloaded saved profile from SH68F903A EEPROM.\n");
         }
     } else if (!strcmp(argv[1], "reset")) {
@@ -839,6 +1178,7 @@ int main(int argc, char **argv)
             perror("HIDIOCSFEATURE");
             rc = 1;
         } else {
+            usleep(save ? 45000 : 15000);
             printf("Restored factory default keymap and settings%s.\n",
                    save ? " (and saved to EEPROM)" : " (live in RAM; run 'save' or press Fn+S to persist)");
         }

@@ -1,4 +1,4 @@
-# Chimera KM7 Open-Source GPLv3 Firmware (`v2.3`), Full WebHID Studio & Flasher, CLI & Python UI
+# Chimera KM7 Open-Source GPLv3 Firmware (`v2.4` — True-1000 Hz Eager), Full WebHID Studio & Flasher, CLI & Python UI
 
 Clean-room **GNU GPLv3+** 8051 keyboard firmware (built with **SDCC**), interactive single-file **WebHID & visual configurator** ([readme.html](readme.html)), Linux HID CLI (`chimera-km7-ctl`), and zero-dependency **Windows / Linux Python GUI & CLI** (`gui/chimera_km7_ui.py`) for the **iBUYPOWER Chimera KM7** RGB keyboard (`USB VID:PID 3402:0301`, **Sino Wealth `SH68F903A` / `BYK903`** 1T 8051 MCU).
 
@@ -9,16 +9,27 @@ Repository: <https://github.com/siujacky/chimera_km7_gpl_firmware>
 You do **not** need to install SDCC, Python, drivers, or any flashing software to deploy and configure this firmware in **Google Chrome** or **Microsoft Edge** (`89+`):
 
 1. **Get the Single-File WebHID Studio (Choose Either):**
-   - **Download 1 File from GitHub Releases (Works Offline via `file://`):** Download **[`chimera_km7_webhid_studio.html`](https://github.com/siujacky/chimera_km7_gpl_firmware/releases/latest/download/chimera_km7_webhid_studio.html)** from the **[Latest Release](https://github.com/siujacky/chimera_km7_gpl_firmware/releases/latest)** and double-click it in Chrome or Edge. The verified 28 KiB `v2.3` firmware binary (`SHA-256` checked) is **embedded directly inside that single `.html` file**!
+   - **Download 1 File from GitHub Releases (Works Offline via `file://`):** Download **[`chimera_km7_webhid_studio.html`](https://github.com/siujacky/chimera_km7_gpl_firmware/releases/latest/download/chimera_km7_webhid_studio.html)** from the **[Latest Release](https://github.com/siujacky/chimera_km7_gpl_firmware/releases/latest)** and double-click it in Chrome or Edge. The verified 28 KiB `v2.4` firmware binary (`SHA-256` checked) is **embedded directly inside that single `.html` file**!
    - **Or Open Hosted GitHub Pages (HTTPS):** <https://siujacky.github.io/chimera_km7_gpl_firmware/> *(when GitHub Pages is enabled under Settings $\rightarrow$ Pages $\rightarrow$ GitHub Actions)*.
 2. **1-Click Browser Firmware Flash (Windows & macOS — Pure WebHID):**
    - In **Section 3 (WebHID Browser Firmware Update & Stock Backup)**, click **Step 1: Jump Keyboard (`3402:0301`) $\rightarrow$ ISP Bootloader (`0603:1020`)** *(works from both stock OEM firmware and GPLv3 firmware, or hold `Esc` while plugging in USB)*.
-   - Click **1-Click Flash Built-In GPLv3 v2.3 Firmware**, pick **`0603:1020`** in the browser chooser, and wait ~3 seconds as it flashes, verifies, and reboots into `v2.3`!
+   - Click **1-Click Flash Built-In GPLv3 v2.4 Firmware**, pick **`0603:1020`** in the browser chooser, and wait ~3 seconds as it flashes, verifies, and reboots into `v2.4`!
    - *(Linux note: install [`udev/62-sinowealth-isp.rules`](udev/62-sinowealth-isp.rules) for rootless WebHID configuration of `3402:0301`. Because Linux `usbhid` skips endpointless `bNumEndpoints=0` HID bootloaders like `0603:1020`, Linux browser flashing uses `python3 gui/chimera_km7_ui.py --web` + [`sinowisp`](https://github.com/karstx/sinowisp), or flash once from any Windows/macOS Chrome/Edge browser.)*
 3. **Configure Every Setting Live & Save to EEPROM:**
    - Click **Connect Keyboard (WebHID)** (`3402:0301`) to control 24-zone RGB, `1..1000 px` Smooth Mouse Keep-Awake & Square Boot Demo, Auto NumLock 3× Flash, Win-Lock, WASD-Swap, and the 126-slot Live Matrix Keymap Remapper—then press **`Fn + S`** (or click **Save All to EEPROM**) to save permanently!
 
-## Key Features (`v2.3`)
+## Key Features (`v2.4`)
+
+- **Compact `--model-small` Rewrite & True-1,000.0 Hz 0-Tick Eager Debounce:**
+  - Full 21×6 matrix scan runs in **`~148.5 µs`** (`2,376` cycles @ 24 MHz 1T, **>16× faster** than `v2.3`) with **0-tick eager per-key debounce** (`< 1.0 ms` key-down-to-USB latency + `5 ms` per-switch chatter lockout) and zero 3-byte generic pointers (`__gptrget`/`__gptrput` eliminated).
+- **Persistent Keyboard Lock + Custom Lock Key + 3 Flashing LEDs + `Esc` Wipe Recovery:**
+  - Assign any key as your **Lock Key** (`Fn + -` onboard or via WebHID / Python UI / CLI, plus built-in **`Fn + Delete`**) and set a **`1..16` key Unlock Password** (`Fn + =` onboard or via WebHID / Python UI / CLI).
+  - When locked, **all 3 physical LEDs (`Num`, `Caps`, `Scroll`) flash continuously**, all host typing/macros/config writes are blocked, and lock state persists across USB unplug.
+  - Type your password + **`Enter`**: **All 24 RGB zones show Green** on unlock, or **Red** on a wrong password.
+  - **Forgot Password Recovery:** Hold **`Esc` while plugging in USB** to enter the `0603:1020` ISP bootloader before lock loads, then re-flash firmware to wipe the password & unlock.
+- **10-Slot `Fn + Key` Text Macros (Up to 96 Chars Each in Dedicated Flash EEPROM):**
+  - Record directly on the keyboard (**`Fn + Tab` $\rightarrow$ press `<Key>` $\rightarrow$ type up to 96 chars $\rightarrow$ `Fn + Tab`**; 0 chars clears slot; **`Fn + S`** saves to Flash Sectors `0x31..0x32`) or edit all 10 slots in WebHID / Python UI / CLI!
+  - Press **`Fn + <Assigned Key>`** anytime to stream text out with automatic Caps-Lock compensation (`Esc` cancels).
 
 - **Explicit `Fn + S` EEPROM Save (Zero Unwanted Writes):** Experiment freely in RAM—settings only write to the wear-leveled 32-slot `SH68F903A` EEPROM journal (`0x6600..0x6DFF`) when you press **`Fn + S`** (flashes **Green ×2**) or explicitly invoke `save` / `--save` / **Save to EEPROM**. Press **`Fn + R`** anytime to reload your saved EEPROM profile (flashes **Cyan ×2**).
 - **Hardware Text-Typer Shortcuts ("Type Out Text"):**
@@ -37,8 +48,13 @@ You do **not** need to install SDCC, Python, drivers, or any flashing software t
 
 | Category | Shortcut | Function |
 | :--- | :--- | :--- |
-| **EEPROM Save / Reload** | `Fn + S` | **Save ALL current settings, 24 custom zones & keymap to EEPROM** (Green ×2) |
+| **EEPROM Save / Reload** | `Fn + S` | **Save ALL current settings, password, 10 macros, 24 custom zones & keymap to EEPROM** (Green ×2) |
 | | `Fn + R` | **Reload last saved profile from EEPROM** (Cyan ×2) |
+| **Keyboard Password Lock** | `Fn + Delete` / *Lock Key* | **Lock Keyboard** (persists across unplug; 3 LEDs flash; type Password + `Enter` $\rightarrow$ Green=Unlock, Red=Wrong) |
+| | `Fn + =` | **Record Unlock Password onboard** (type `1..16` keys + `Enter`; Green ×2) |
+| | `Fn + -` | **Assign Custom Lock Key onboard** (press single key or `Fn+Key`; `Esc` clears) |
+| **10-Slot Text Macros** | `Fn + Tab` | **Record / Clear Text Macro onboard** (`Fn+Tab` $\rightarrow$ `<Key>` $\rightarrow$ type up to 96 chars $\rightarrow$ `Fn+Tab`) |
+| | `Fn + <Assigned Key>` | **Send Recorded Text Macro** (`Esc` cancels mid-stream) |
 | **Type-Out Reports** | `Fn + P` / `Fn + PrtSc` | **Type out full Live Configuration** into focused window (`Esc` cancels) |
 | | `Fn + H` / `Fn + G` | **Type out full Quick Guide** into focused window (`Esc` cancels) |
 | **Mouse Keep-Awake** | `Fn + M` | Toggle Auto Mouse Move ON / OFF |
@@ -79,6 +95,10 @@ make restore-stock  # Restore local stock OEM firmware backup if present
 
 ```bash
 ./build/chimera-km7-ctl info
+./build/chimera-km7-ctl lock set --key PAUSE --password secret --save
+./build/chimera-km7-ctl lock now
+./build/chimera-km7-ctl macro set 1 --key Q --text "Hello from Chimera KM7 v2.4!\n" --save
+./build/chimera-km7-ctl macro list
 ./build/chimera-km7-ctl keepawake set --mouse on --mouse-step 200 --mouse-interval 30 --boot-demo on
 ./build/chimera-km7-ctl keepawake demo
 ./build/chimera-km7-ctl keepawake pulse-numlock

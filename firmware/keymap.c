@@ -12,14 +12,14 @@ __xdata uint8_t g_keymap[CHIMERA_KEYMAP_TABLE_LEN][4];
 
 /*
  * Safe SH68F903A SSP Flash Erase (512-byte sector).
- * Strictly bounded to sectors 0x33..0x36 (0x6600..0x6DFF) so code (<0x6600),
+ * Strictly bounded to sectors 0x31..0x36 (0x6200..0x6DFF) so code (<0x6200),
  * the relocated boot vector (0x6FFB..0x6FFD), and the ISP bootloader (0x7000..0x7FFF)
  * can NEVER be erased or modified.
  */
 void ssp_erase_sector(uint8_t sector_512b)
 {
     __bit saved_ea;
-    if (sector_512b < 0x33u || sector_512b > 0x36u) {
+    if (sector_512b < FLASH_MACRO_SECTOR_0 || sector_512b > FLASH_RGB_SECTOR) {
         return;
     }
     wdt_kick();
@@ -51,7 +51,7 @@ void ssp_erase_sector(uint8_t sector_512b)
 void ssp_write_byte(uint16_t addr, uint8_t val)
 {
     __bit saved_ea;
-    if (addr < 0x6600u || addr >= 0x6E00u) {
+    if (addr < FLASH_MACRO_ADDR_0 || addr >= 0x6E00u) {
         return;
     }
     wdt_kick();
@@ -309,22 +309,26 @@ uint8_t keymap_count_custom_slots(void)
     return cnt;
 }
 
-/* Exact Chimera KM7 Fn + F1..F12 Consumer Control (0x0C) usages */
+/* Exact Chimera KM7 Fn + F1..F12 Consumer Control (0x0C) usages (O(1) table lookup) */
+static const __code uint16_t k_fn_consumer[12] = {
+    0x0183u, /* F1:  Media Player */
+    0x00EAu, /* F2:  Volume Down */
+    0x00E9u, /* F3:  Volume Up */
+    0x00E2u, /* F4:  Mute */
+    0x00B7u, /* F5:  Stop */
+    0x00B6u, /* F6:  Previous Track */
+    0x00CDu, /* F7:  Play / Pause */
+    0x00B5u, /* F8:  Next Track */
+    0x018Au, /* F9:  Mail */
+    0x0223u, /* F10: Browser Home */
+    0x0194u, /* F11: My Computer */
+    0x0192u, /* F12: Calculator */
+};
+
 uint16_t keymap_fn_consumer_usage(uint8_t hid_code)
 {
-    switch (hid_code) {
-    case 0x3Au: return 0x0183u; /* Fn + F1:  Media Player */
-    case 0x3Bu: return 0x00EAu; /* Fn + F2:  Volume Down */
-    case 0x3Cu: return 0x00E9u; /* Fn + F3:  Volume Up */
-    case 0x3Du: return 0x00E2u; /* Fn + F4:  Mute */
-    case 0x3Eu: return 0x00B7u; /* Fn + F5:  Stop */
-    case 0x3Fu: return 0x00B6u; /* Fn + F6:  Previous Track */
-    case 0x40u: return 0x00CDu; /* Fn + F7:  Play / Pause */
-    case 0x41u: return 0x00B5u; /* Fn + F8:  Next Track */
-    case 0x42u: return 0x018Au; /* Fn + F9:  Mail */
-    case 0x43u: return 0x0223u; /* Fn + F10: Browser Home */
-    case 0x44u: return 0x0194u; /* Fn + F11: My Computer */
-    case 0x45u: return 0x0192u; /* Fn + F12: Calculator */
-    default:    return 0x0000u;
+    if (hid_code >= 0x3Au && hid_code <= 0x45u) {
+        return k_fn_consumer[hid_code - 0x3Au];
     }
+    return 0x0000u;
 }

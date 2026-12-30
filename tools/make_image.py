@@ -10,10 +10,11 @@ import re
 import sys
 
 FIRMWARE_SIZE = 0x7000   # 28,672 bytes
-CODE_LIMIT    = 0x6600   # Strictly below persistent EEPROM sectors 0x6600..0x6DFF
-JOURNAL_ADDR  = 0x6600   # 0x6600..0x69FF: 32 x 32B wear-leveled EEPROM journal (init 0xFF)
+CODE_LIMIT    = 0x6200   # Strictly below persistent Macro/EEPROM sectors 0x6200..0x6DFF
+MACRO_ADDR    = 0x6200   # 0x6200..0x65FF: 2 x 512B sectors for 10 x 96-char Text Macros
+JOURNAL_ADDR  = 0x6600   # 0x6600..0x69FF: 32 x 32B wear-leveled EEPROM journal
 KEYMAP_ADDR   = 0x6A00   # 0x6A00..0x6BFF: 128 x 4B default keymap sector
-RGB_NVM_ADDR  = 0x6C00   # 0x6C00..0x6DFF: 512B custom 24-zone RGB palette (init 0xFF)
+RGB_NVM_ADDR  = 0x6C00   # 0x6C00..0x6DFF: 512B custom 24-zone RGB + Password Vault
 RELOC_VEC     = 0x6FFB   # Relocated reset LJMP managed by ISP bootloader
 
 def parse_ihx(path):
@@ -108,9 +109,9 @@ def main():
         img[addr] = val
 
     # On SH68F903A silicon, erased flash state is 0x00 (byte program sets bits 0 -> 1).
-    # Keep 0x6600..0x69FF (Journal) and 0x6C00..0x6DFF (RGB) in erased 0x00 state.
-    img[JOURNAL_ADDR:KEYMAP_ADDR] = bytes([0x00] * (KEYMAP_ADDR - JOURNAL_ADDR))
-    img[RGB_NVM_ADDR:0x6E00]      = bytes([0x00] * (0x6E00 - RGB_NVM_ADDR))
+    # Keep 0x6200..0x69FF (Macros + Journal) and 0x6C00..0x6DFF (RGB + Password) erased 0x00.
+    img[MACRO_ADDR:KEYMAP_ADDR] = bytes([0x00] * (KEYMAP_ADDR - MACRO_ADDR))
+    img[RGB_NVM_ADDR:0x6E00]    = bytes([0x00] * (0x6E00 - RGB_NVM_ADDR))
 
     # Populate 0x6A00..0x6BFF directly from GPLv3 firmware/keymap.c
     km_bytes = parse_keymap_from_c(keymap_c_path)
@@ -140,8 +141,8 @@ def main():
     assert img.find(rep08_sig, 0, CODE_LIMIT) != -1, "CRITICAL: HID Feature Report 0x08 missing!"
     print("[verify] USB HID Mouse (0x03) and Feature Reports 0x05 (ISP) & 0x08 (RGB/Keymap/KeepAwake/EEPROM) verified")
 
-    # Verify SH68F903A EEPROM journal, RGB, and relocated vector sectors are erased 0x00
-    assert all(b == 0x00 for b in img[JOURNAL_ADDR:KEYMAP_ADDR]), "CRITICAL: 0x6600..0x69FF must be erased 0x00!"
+    # Verify SH68F903A Macro, EEPROM journal, RGB/Password, and relocated vector sectors are erased 0x00
+    assert all(b == 0x00 for b in img[MACRO_ADDR:KEYMAP_ADDR]), "CRITICAL: 0x6200..0x69FF must be erased 0x00!"
     assert all(b == 0x00 for b in img[RGB_NVM_ADDR:0x6E00]), "CRITICAL: 0x6C00..0x6DFF must be erased 0x00!"
     assert all(b == 0x00 for b in img[0x6E00:0x7000]), "CRITICAL: 0x6E00..0x6FFF must be all zeros!"
     print(f"[verify] Reset entry 0x{reset_target:04X}, Timer2 ISR 0x{(img[4]<<8)|img[5]:04X}, USB ISR 0x{(img[0x3C]<<8)|img[0x3D]:04X}")

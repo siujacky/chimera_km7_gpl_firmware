@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
- * Chimera KM7 USB HID & Vendor Control Protocol Definitions (v2.2)
+ * Chimera KM7 USB HID & Vendor Control Protocol Definitions (v2.4)
  * Shared between 8051 Firmware (SDCC) and Linux/Windows/WebHID Host Tools
  *
  * Copyright (C) 2026 Chimera KM7 GPL Contributors
@@ -15,7 +15,7 @@
 #define CHIMERA_PID                 0x0301u
 
 #define CHIMERA_FW_VER_MAJOR        2u
-#define CHIMERA_FW_VER_MINOR        3u
+#define CHIMERA_FW_VER_MINOR        4u
 
 /* Hardware Geometry */
 #define CHIMERA_MATRIX_COLS         21u
@@ -23,10 +23,19 @@
 #define CHIMERA_KEYMAP_SLOTS        126u
 #define CHIMERA_KEYMAP_TABLE_LEN    128u
 #define CHIMERA_SLOT_ESC            8u    /* Col 1 (P1.5), Row 2 (P7.2) */
+#define CHIMERA_SLOT_BACKSPACE      61u   /* Col 10 (P3.2), Row 1 (P7.1) */
 #define CHIMERA_SLOT_FN             105u  /* Col 17 (P1.0), Row 3 (P7.3) */
 #define CHIMERA_RGB_ZONES           24u
 
 #define MOUSE_STEP_MAX_PX           1000u
+
+/* v2.4 Text Macros & Keyboard Password Lock Limits */
+#define MACRO_SLOTS                 10u
+#define MACRO_TEXT_MAX              96u
+#define MACRO_CHUNK_MAX             24u
+
+#define SECURITY_PWD_MAX            16u
+#define SECURITY_SLOT_NONE          0xFFu
 
 /* HID Report IDs on Interface 1 */
 #define REPORT_ID_SYSTEM            0x01u
@@ -77,7 +86,7 @@
 
 #define CMD08_GPL_FLASH_OP          0xB2u
 /* SET_REPORT: [0x08, 0xB2, action, save_after_reset]
- *   action = 1 (FLASH_OP_SAVE_ALL):       Explicitly save all live settings & keymap to EEPROM
+ *   action = 1 (FLASH_OP_SAVE_ALL):       Explicitly save all live settings, macros, password & keymap
  *   action = 2 (FLASH_OP_RESET_DEFAULTS): Reset live settings & keymap to defaults (save if [3]!=0)
  *   action = 3 (FLASH_OP_RELOAD_EEPROM):  Reload last saved profile from EEPROM
  */
@@ -89,52 +98,22 @@
 #define NVM_DIRTY_SETTINGS          (1u << 0)
 #define NVM_DIRTY_ZONES             (1u << 1)
 #define NVM_DIRTY_KEYMAP            (1u << 2)
+#define NVM_DIRTY_MACROS            (1u << 3)
+#define NVM_DIRTY_PASSWORD          (1u << 4)
 
 #define CMD08_GPL_SET_KEEPAWAKE     0xC0u
 /* SET_REPORT:
- *   [0]  = 0x08
- *   [1]  = 0xC0
- *   [2]  = ka_flags (KA_FLAG_MOUSE_EN | KA_FLAG_NUMLOCK_EN | KA_FLAG_BOOT_DEMO)
- *   [3]  = mouse_interval_sec & 0xFF
- *   [4]  = mouse_interval_sec >> 8
- *   [5]  = mouse_step_px & 0xFF          (low byte of 1..1000 px)
- *   [6]  = mouse_led_zone (0..23)
- *   [7]  = mouse_led_r
- *   [8]  = mouse_led_g
- *   [9]  = mouse_led_b
- *   [10] = numlock_interval_sec & 0xFF
- *   [11] = numlock_interval_sec >> 8
- *   [12] = numlock_led_zone (0..23)
- *   [13] = numlock_led_r
- *   [14] = numlock_led_g
- *   [15] = numlock_led_b
- *   [16] = save_flag (1 = explicitly persist to EEPROM now; 0 = live RAM only)
- *   [17..20] = 0
- *   [21] = mouse_step_px >> 8            (high byte of 1..1000 px; 0 for <=255)
+ *   [0]  = 0x08, [1] = 0xC0, [2] = ka_flags
+ *   [3..4] = mouse_interval_sec (LE), [5] = mouse_step_px & 0xFF, [21] = mouse_step_px >> 8
+ *   [6] = mouse_led_zone, [7..9] = mouse RGB
+ *   [10..11] = numlock_interval_sec (LE), [12] = numlock_led_zone, [13..15] = numlock RGB
+ *   [16] = save_flag
  */
 
 #define CMD08_GPL_GET_KEEPAWAKE     0xC1u
-/* SET_REPORT: [0x08, 0xC1]
- * Next GET_REPORT(0x08) returns bytes [2..15] matching CMD08_GPL_SET_KEEPAWAKE
- * plus:
- *   [16..17] = mouse_countdown_sec (LE)
- *   [18..19] = numlock_countdown_sec (LE)
- *   [20]     = active_anim_state (bit0=demo_active, bit1=mouse_pulse, bit2=numlock_pulse)
- *   [21]     = mouse_step_px >> 8
- *   [22]     = nvm_save_gen (persisted EEPROM generation counter)
- *   [23]     = nvm_dirty_flags (0 = SAVED, non-zero = UNSAVED RAM changes)
- */
-
 #define CMD08_GPL_TRIGGER_KA        0xC2u
-/* SET_REPORT: [0x08, 0xC2, action]
- *   action = 1: Trigger visible Mouse Move Demo + LED color change immediately
- *   action = 2: Trigger single Mouse Jiggle Pulse + LED color change immediately
- *   action = 3: Trigger single Num Lock Double-Tap + LED flash immediately
- *   action = 4: Type out full Live Configuration as USB keyboard text (Fn+P)
- *   action = 5: Type out Quick Guide as USB keyboard text (Fn+H)
- */
 
-/* Keep-Awake Flags */
+/* Keep-Awake Flags & Triggers */
 #define KA_FLAG_MOUSE_EN            (1u << 0)
 #define KA_FLAG_NUMLOCK_EN          (1u << 1)
 #define KA_FLAG_BOOT_DEMO           (1u << 2)
@@ -144,6 +123,44 @@
 #define KA_TRIGGER_NUMLOCK_PULSE    3u
 #define KA_TRIGGER_TYPE_CONFIG      4u
 #define KA_TRIGGER_TYPE_GUIDE       5u
+
+/* v2.4 Keyboard Lock & Password Security Commands (0xD0..0xD1) */
+#define CMD08_GPL_SET_SECURITY      0xD0u
+/* SET_REPORT:
+ *   sub = 1 (SEC_OP_SET_TRIGGER):  [0x08, 0xD0, 1, lock_slot(0..125 or 0xFF), lock_use_fn(0/1), save_flag]
+ *   sub = 2 (SEC_OP_SET_PASSWORD): [0x08, 0xD0, 2, pwd_len(0..16), save_flag, kc0..kc15]
+ *   sub = 3 (SEC_OP_LOCK_NOW):     [0x08, 0xD0, 3]
+ */
+#define SEC_OP_SET_TRIGGER          1u
+#define SEC_OP_SET_PASSWORD         2u
+#define SEC_OP_LOCK_NOW             3u
+
+#define CMD08_GPL_GET_SECURITY      0xD1u
+/* SET_REPORT: [0x08, 0xD1]
+ * Next GET_REPORT(0x08) returns:
+ *   [0]=0x08, [1]=0xD1, [2]=locked(0/1), [3]=pwd_len(0..16),
+ *   [4]=lock_slot(0..125 or 0xFF), [5]=lock_use_fn(0/1),
+ *   [6]=macro_used_count(0..10), [7]=onboard_rec_state,
+ *   [8..17]=macro_trigger_kc[0..9], [18..27]=macro_text_len[0..9]
+ */
+
+/* v2.4 10-Slot Fn+Key Text Macro Commands (0xD2..0xD4) */
+#define CMD08_GPL_READ_MACRO        0xD2u
+/* SET_REPORT: [0x08, 0xD2, idx(0..9), offset(0,24,48,72)]
+ * Next GET_REPORT(0x08) returns:
+ *   [0]=0x08, [1]=0xD2, [2]=idx, [3]=offset, [4]=trigger_kc,
+ *   [5]=total_len(0..96), [6]=chunk_len(0..24), [7..30]=text_chunk[0..23]
+ */
+
+#define CMD08_GPL_WRITE_MACRO       0xD3u
+/* SET_REPORT:
+ *   [0]=0x08, [1]=0xD3, [2]=idx(0..9), [3]=offset(0,24,48,72),
+ *   [4]=trigger_kc, [5]=total_len(0..96), [6]=chunk_len(0..24), [7..30]=text_chunk[0..23]
+ *   [31]=save_flag (1 = persist to EEPROM after write)
+ */
+
+#define CMD08_GPL_PLAY_MACRO        0xD4u
+/* SET_REPORT: [0x08, 0xD4, idx(0..9)] */
 
 /* RGB Lighting Effect Modes */
 #define RGB_MODE_OFF                0u
@@ -165,6 +182,7 @@
 #define STATUS_FLAG_MOUSE_KA        (1u << 3)
 #define STATUS_FLAG_NUMLOCK_KA      (1u << 4)
 #define STATUS_FLAG_NVM_DIRTY       (1u << 5)
+#define STATUS_FLAG_KBD_LOCKED      (1u << 6)
 #define STATUS_FLAG_GPL_FIRMWARE    (1u << 7)
 
 #endif /* CHIMERA_KM7_PROTOCOL_H */

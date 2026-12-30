@@ -46,6 +46,20 @@ CMD08_GPL_FLASH_OP      = 0xB2
 CMD08_GPL_SET_KEEPAWAKE = 0xC0
 CMD08_GPL_GET_KEEPAWAKE = 0xC1
 CMD08_GPL_TRIGGER_KA    = 0xC2
+CMD08_GPL_SET_SECURITY  = 0xD0
+CMD08_GPL_GET_SECURITY  = 0xD1
+CMD08_GPL_READ_MACRO    = 0xD2
+CMD08_GPL_WRITE_MACRO   = 0xD3
+CMD08_GPL_PLAY_MACRO    = 0xD4
+
+SEC_OP_SET_TRIGGER      = 1
+SEC_OP_SET_PASSWORD     = 2
+SEC_OP_LOCK_NOW         = 3
+SECURITY_SLOT_NONE      = 0xFF
+SECURITY_PWD_MAX        = 16
+MACRO_SLOTS             = 10
+MACRO_TEXT_MAX          = 96
+MACRO_CHUNK_MAX         = 24
 
 KA_FLAG_MOUSE_EN   = 1 << 0
 KA_FLAG_NUMLOCK_EN = 1 << 1
@@ -114,6 +128,33 @@ def parse_key_name(name: str):
         if kname == u:
             return m, c
     raise ValueError(f"Unknown key name '{name}'")
+
+def ascii_to_base_kcs(pwd: str) -> list:
+    punct = {
+        " ": 0x2C, "-": 0x2D, "_": 0x2D, "=": 0x2E, "+": 0x2E,
+        "[": 0x2F, "{": 0x2F, "]": 0x30, "}": 0x30, "\\": 0x31, "|": 0x31,
+        ";": 0x33, ":": 0x33, "'": 0x34, '"': 0x34, "`": 0x35, "~": 0x35,
+        ",": 0x36, "<": 0x36, ".": 0x37, ">": 0x37, "/": 0x38, "?": 0x38,
+        "!": 0x1E, "@": 0x1F, "#": 0x20, "$": 0x21, "%": 0x22, "^": 0x23,
+        "&": 0x24, "*": 0x25, "(": 0x26, ")": 0x27,
+    }
+    out = []
+    for ch in pwd:
+        if "a" <= ch <= "z":
+            out.append(0x04 + ord(ch) - ord("a"))
+        elif "A" <= ch <= "Z":
+            out.append(0x04 + ord(ch) - ord("A"))
+        elif "1" <= ch <= "9":
+            out.append(0x1E + ord(ch) - ord("1"))
+        elif ch == "0":
+            out.append(0x27)
+        elif ch in punct:
+            out.append(punct[ch])
+        else:
+            raise ValueError(f"Unsupported password character '{ch}'")
+    if len(out) > SECURITY_PWD_MAX:
+        raise ValueError(f"Password length {len(out)} exceeds {SECURITY_PWD_MAX} keys")
+    return out
 
 
 # ============================================================================
@@ -327,9 +368,14 @@ class ChimeraDevice:
             "color_idx": rx[9] if is_gpl else 0,
             "color": (rx[10], rx[11], rx[12]) if is_gpl else (0, 255, 220),
             "flags": rx[13] if is_gpl else 0,
+            "locked": bool(rx[13] & 0x40) if is_gpl else False,
             "save_gen": rx[19] if is_gpl else 0,
             "dirty": rx[20] if is_gpl else 0,
             "edit_zone": rx[21] if is_gpl else 0,
+            "lock_slot": rx[22] if is_gpl else 0xFF,
+            "pwd_len": rx[23] if is_gpl else 0,
+            "macro_count": rx[24] if is_gpl else 0,
+            "lock_use_fn": bool(rx[25]) if is_gpl else False,
         }
 
     def get_keepawake(self) -> dict:
@@ -392,6 +438,8 @@ class ChimeraDevice:
         tx[16] = 1 if save else 0
         tx[21] = (mstep >> 8) & 0xFF
         self.set_feature(tx)
+        if save:
+            time.sleep(0.045)
 
     def trigger_keepawake(self, action: int):
         tx = bytearray(LEN_REPORT_08)
@@ -411,6 +459,8 @@ class ChimeraDevice:
         tx[8] = 0
         tx[9] = 1 if save else 0
         self.set_feature(tx)
+        if save:
+            time.sleep(0.045)
 
     def set_24_zones_stream(self, zones_rgb):
         for pkt, (base, cnt) in enumerate(((0, 9), (9, 9), (18, 6)), start=1):
@@ -469,6 +519,8 @@ class ChimeraDevice:
         tx[5] = max(0, min(23, int(edit_zone)))
         tx[6] = 1 if save else 0
         self.set_feature(tx)
+        if save:
+            time.sleep(0.045)
 
     def save_flash(self):
         tx = bytearray(LEN_REPORT_08)
@@ -476,6 +528,7 @@ class ChimeraDevice:
         tx[1] = CMD08_GPL_FLASH_OP
         tx[2] = 1
         self.set_feature(tx)
+        time.sleep(0.045)
 
     def reload_eeprom(self):
         tx = bytearray(LEN_REPORT_08)
@@ -483,6 +536,7 @@ class ChimeraDevice:
         tx[1] = CMD08_GPL_FLASH_OP
         tx[2] = 3
         self.set_feature(tx)
+        time.sleep(0.020)
 
     def reset_defaults(self, save: bool = False):
         tx = bytearray(LEN_REPORT_08)
@@ -490,6 +544,119 @@ class ChimeraDevice:
         tx[1] = CMD08_GPL_FLASH_OP
         tx[2] = 2
         tx[3] = 1 if save else 0
+        self.set_feature(tx)
+        time.sleep(0.045 if save else 0.015)
+
+    def get_security(self) -> dict:
+        tx = bytearray(LEN_REPORT_08)
+        tx[0] = REPORT_ID_VENDOR
+        tx[1] = CMD08_GPL_GET_SECURITY
+        self.set_feature(tx)
+        rx = self.get_feature(REPORT_ID_VENDOR, LEN_REPORT_08)
+        if rx[1] != CMD08_GPL_GET_SECURITY:
+            return {"supported": False, "locked": False, "pwd_len": 0, "lock_slot": 0xFF, "lock_use_fn": False, "macro_used": 0, "triggers": [0]*10, "lengths": [0]*10}
+        return {
+            "supported": True,
+            "locked": bool(rx[2]),
+            "pwd_len": rx[3],
+            "lock_slot": rx[4],
+            "lock_use_fn": bool(rx[5]),
+            "macro_used": rx[6],
+            "rec_state": rx[7],
+            "triggers": list(rx[8:18]),
+            "lengths": list(rx[18:28]),
+        }
+
+    def set_lock_trigger(self, lock_slot: int, use_fn: bool = False, save: bool = False):
+        tx = bytearray(LEN_REPORT_08)
+        tx[0] = REPORT_ID_VENDOR
+        tx[1] = CMD08_GPL_SET_SECURITY
+        tx[2] = SEC_OP_SET_TRIGGER
+        tx[3] = lock_slot & 0xFF
+        tx[4] = 1 if use_fn else 0
+        tx[5] = 1 if save else 0
+        self.set_feature(tx)
+        if save:
+            time.sleep(0.045)
+
+    def set_password(self, pwd_str: str, save: bool = False):
+        kcs = ascii_to_base_kcs(pwd_str)
+        tx = bytearray(LEN_REPORT_08)
+        tx[0] = REPORT_ID_VENDOR
+        tx[1] = CMD08_GPL_SET_SECURITY
+        tx[2] = SEC_OP_SET_PASSWORD
+        tx[3] = len(kcs)
+        tx[4] = 1 if save else 0
+        for i, kc in enumerate(kcs):
+            tx[5 + i] = kc
+        self.set_feature(tx)
+        if save:
+            time.sleep(0.045)
+
+    def lock_now(self):
+        tx = bytearray(LEN_REPORT_08)
+        tx[0] = REPORT_ID_VENDOR
+        tx[1] = CMD08_GPL_SET_SECURITY
+        tx[2] = SEC_OP_LOCK_NOW
+        self.set_feature(tx)
+        time.sleep(0.045)
+
+    def read_macro(self, idx: int) -> dict:
+        sec = self.get_security()
+        if not sec["supported"] or sec["locked"]:
+            return {"idx": idx, "trigger_kc": 0, "text": ""}
+        tk = sec["triggers"][idx]
+        tlen = sec["lengths"][idx]
+        if not tk or not tlen:
+            return {"idx": idx, "trigger_kc": 0, "text": ""}
+        raw = bytearray()
+        for off in range(0, tlen, MACRO_CHUNK_MAX):
+            tx = bytearray(LEN_REPORT_08)
+            tx[0] = REPORT_ID_VENDOR
+            tx[1] = CMD08_GPL_READ_MACRO
+            tx[2] = idx
+            tx[3] = off
+            self.set_feature(tx)
+            rx = self.get_feature(REPORT_ID_VENDOR, LEN_REPORT_08)
+            if rx[1] != CMD08_GPL_READ_MACRO:
+                break
+            raw.extend(rx[7 : 7 + rx[6]])
+        return {"idx": idx, "trigger_kc": tk, "text": raw[:tlen].decode("ascii", errors="replace")}
+
+    def write_macro(self, idx: int, trigger_kc: int, text: str, save: bool = False):
+        raw = text.encode("ascii", errors="ignore")[:MACRO_TEXT_MAX]
+        if not raw or trigger_kc == 0:
+            tx = bytearray(LEN_REPORT_08)
+            tx[0] = REPORT_ID_VENDOR
+            tx[1] = CMD08_GPL_WRITE_MACRO
+            tx[2] = idx
+            tx[31] = 1 if save else 0
+            self.set_feature(tx)
+            if save:
+                time.sleep(0.045)
+            return
+        for off in range(0, len(raw), MACRO_CHUNK_MAX):
+            chunk = raw[off : off + MACRO_CHUNK_MAX]
+            is_last = (off + len(chunk) >= len(raw))
+            tx = bytearray(LEN_REPORT_08)
+            tx[0] = REPORT_ID_VENDOR
+            tx[1] = CMD08_GPL_WRITE_MACRO
+            tx[2] = idx
+            tx[3] = off
+            tx[4] = trigger_kc
+            tx[5] = len(raw)
+            tx[6] = len(chunk)
+            tx[7 : 7 + len(chunk)] = chunk
+            tx[31] = 1 if (is_last and save) else 0
+            self.set_feature(tx)
+        if save:
+            time.sleep(0.045)
+
+    def play_macro(self, idx: int):
+        tx = bytearray(LEN_REPORT_08)
+        tx[0] = REPORT_ID_VENDOR
+        tx[1] = CMD08_GPL_PLAY_MACRO
+        tx[2] = idx
         self.set_feature(tx)
 
 
@@ -506,9 +673,14 @@ def run_cli(args):
                 f"SAVED (Gen #{info['save_gen']})" if info["save_gen"] else "FACTORY_DEFAULT (Press Fn+S to save)"
             )
             print(f"Device      : {info['path']} (3402:0301)")
-            print(f"Firmware    : GPLv3 v{info['ver']}" if info["is_gpl"] else "Firmware    : Stock OEM")
+            print(f"Firmware    : GPLv3 v{info['ver']} (True-1000 Hz Eager)" if info["is_gpl"] else "Firmware    : Stock OEM")
             print(f"EEPROM      : {eeprom_st}")
             print(f"RGB Mode    : {RGB_MODES[info['mode']]} | Brightness {info['brightness']}/4 | Speed {info['speed']}/4 | Color #{info['color'][0]:02X}{info['color'][1]:02X}{info['color'][2]:02X}")
+            sec = dev.get_security()
+            if sec["supported"]:
+                trig = "Fn+Delete" if sec["lock_slot"] == SECURITY_SLOT_NONE else f"{'Fn+' if sec['lock_use_fn'] else ''}Slot {sec['lock_slot']}"
+                print(f"Kbd Lock    : {'LOCKED (3 LEDs Flashing)' if sec['locked'] else 'UNLOCKED'} | Password={'SET (' + str(sec['pwd_len']) + ' keys)' if sec['pwd_len'] else 'NONE'} | Trigger={trig}")
+                print(f"Text Macros : {sec['macro_used']}/{MACRO_SLOTS} active")
             if ka["supported"]:
                 mc = ka["mouse_color"]
                 nc = ka["numlock_color"]
@@ -559,6 +731,56 @@ def run_cli(args):
         elif args.action == "reset":
             dev.reset_defaults(save=args.save)
             print("Reset defaults" + (" and saved to EEPROM." if args.save else " in RAM (press Fn+S or pass --save to persist)."))
+        elif args.action == "lock-now":
+            dev.lock_now()
+            print("Sent Keyboard Lock command (type password + Enter on keyboard to unlock).")
+        elif args.action == "lock-set":
+            sec = dev.get_security()
+            if args.password is not None:
+                dev.set_password(args.password, save=(args.save and args.lock_key is None and args.lock_fn is None))
+                print(f"Password updated ({len(args.password)} keys).")
+            if args.lock_key is not None or args.lock_fn is not None:
+                lslot = sec["lock_slot"]
+                use_fn = sec["lock_use_fn"]
+                if args.lock_fn is not None:
+                    use_fn = (args.lock_fn == "on")
+                if args.lock_key is not None:
+                    if args.lock_key.upper() in ("NONE", "OFF"):
+                        lslot = SECURITY_SLOT_NONE
+                    elif args.lock_key.isdigit():
+                        lslot = int(args.lock_key)
+                    else:
+                        km, kc = parse_key_name(args.lock_key)
+                        matches = [s for s, _, m, c, _ in dev.read_keymap() if s != 105 and m == km and c == kc]
+                        if not matches:
+                            raise ValueError(f"Key '{args.lock_key}' not found in live keymap")
+                        lslot = matches[0]
+                dev.set_lock_trigger(lslot, use_fn, save=args.save)
+                print(f"Lock trigger updated (slot={lslot}, fn={use_fn}).")
+        elif args.action == "macro-list":
+            for i in range(MACRO_SLOTS):
+                m = dev.read_macro(i)
+                if m["trigger_kc"] and m["text"]:
+                    disp = m["text"].replace("\n", "\\n").replace("\t", "\\t")
+                    print(f"Macro #{i+1:2d}: Fn + {key_label(0, m['trigger_kc']):<12} ({len(m['text']):2d} B) -> \"{disp}\"")
+                else:
+                    print(f"Macro #{i+1:2d}: (empty)")
+        elif args.action == "macro-set":
+            slot_idx = max(1, min(MACRO_SLOTS, int(args.macro_slot or 1))) - 1
+            _, tk = parse_key_name(args.macro_key or "Q")
+            if not tk:
+                raise ValueError("Macro trigger must be a standard non-modifier key")
+            txt = (args.macro_text or "").replace("\\n", "\n").replace("\\t", "\t")
+            dev.write_macro(slot_idx, tk, txt, save=args.save)
+            print(f"Stored Macro #{slot_idx+1} -> Fn + {key_label(0, tk)} ({min(len(txt), MACRO_TEXT_MAX)} chars).")
+        elif args.action == "macro-clear":
+            slot_idx = max(1, min(MACRO_SLOTS, int(args.macro_slot or 1))) - 1
+            dev.write_macro(slot_idx, 0, "", save=args.save)
+            print(f"Cleared Macro #{slot_idx+1}.")
+        elif args.action == "macro-play":
+            slot_idx = max(1, min(MACRO_SLOTS, int(args.macro_slot or 1))) - 1
+            dev.play_macro(slot_idx)
+            print(f"Playing Macro #{slot_idx+1}...")
 
 
 # ============================================================================
@@ -570,8 +792,8 @@ def launch_tkinter_gui():
     from tkinter import ttk, messagebox
 
     root = tk.Tk()
-    root.title("Chimera KM7 GPLv3 Configurator (RGB • Mouse Keep-Awake • NumLock • Keymap)")
-    root.geometry("720x640")
+    root.title("Chimera KM7 GPLv3 v2.4 Configurator (1000Hz • RGB • Keep-Awake • Lock • 10 Macros)")
+    root.geometry("760x820")
 
     status_var = tk.StringVar(value="Connecting to Chimera KM7 (3402:0301)...")
 
@@ -746,6 +968,56 @@ def launch_tkinter_gui():
 
     ttk.Button(f_km, text="Remap Key", command=do_remap).grid(row=0, column=4, **pad)
 
+    # 3b. Keyboard Password Lock & 10-Slot Fn+Key Text Macro Frame
+    f_sec = ttk.LabelFrame(root, text="v2.4 Keyboard Password Lock & 10-Slot Fn+Key Text Macros")
+    f_sec.pack(fill="x", padx=10, pady=6)
+    lk_slot_var = tk.StringVar(value="NONE")
+    lk_fn_var   = tk.BooleanVar(value=False)
+    lk_pwd_var  = tk.StringVar(value="")
+    mc_idx_var  = tk.IntVar(value=1)
+    mc_key_var  = tk.StringVar(value="Q")
+    mc_txt_var  = tk.StringVar(value="")
+
+    ttk.Label(f_sec, text="Lock Key:").grid(row=0, column=0, sticky="w", **pad)
+    ttk.Combobox(f_sec, textvariable=lk_slot_var, values=["NONE"] + [k[0] for k in KEY_TABLE if k[2]], width=12).grid(row=0, column=1, **pad)
+    ttk.Checkbutton(f_sec, text="Require Fn", variable=lk_fn_var).grid(row=0, column=2, **pad)
+    ttk.Label(f_sec, text="Password:").grid(row=0, column=3, **pad)
+    ttk.Entry(f_sec, textvariable=lk_pwd_var, show="*", width=12).grid(row=0, column=4, **pad)
+
+    def do_apply_lock():
+        def _do(d):
+            if lk_pwd_var.get():
+                d.set_password(lk_pwd_var.get())
+            ks = lk_slot_var.get().strip().upper()
+            if ks in ("NONE", ""):
+                d.set_lock_trigger(SECURITY_SLOT_NONE, lk_fn_var.get())
+            else:
+                km, kc = parse_key_name(ks)
+                hits = [s for s, _, m, c, _ in d.read_keymap() if s != 105 and m == km and c == kc]
+                if hits:
+                    d.set_lock_trigger(hits[0], lk_fn_var.get())
+        with_dev(_do)
+        refresh_all()
+
+    lb_box = ttk.Frame(f_sec)
+    lb_box.grid(row=0, column=5, **pad)
+    ttk.Button(lb_box, text="Set Lock", command=do_apply_lock).pack(side="left", padx=2)
+    ttk.Button(lb_box, text="Lock Now", command=lambda: with_dev(lambda d: d.lock_now())).pack(side="left", padx=2)
+
+    ttk.Label(f_sec, text="Macro (1-10):").grid(row=1, column=0, sticky="w", **pad)
+    ttk.Spinbox(f_sec, from_=1, to=10, textvariable=mc_idx_var, width=5).grid(row=1, column=1, sticky="w", **pad)
+    ttk.Label(f_sec, text="Fn + Key:").grid(row=1, column=2, **pad)
+    ttk.Combobox(f_sec, textvariable=mc_key_var, values=[k[0] for k in KEY_TABLE if k[2]], state="readonly", width=10).grid(row=1, column=3, **pad)
+    ttk.Entry(f_sec, textvariable=mc_txt_var, width=24).grid(row=1, column=4, **pad)
+
+    mb_box = ttk.Frame(f_sec)
+    mb_box.grid(row=1, column=5, **pad)
+    ttk.Button(mb_box, text="Write", command=lambda: (
+        with_dev(lambda d: d.write_macro(mc_idx_var.get() - 1, parse_key_name(mc_key_var.get())[1], mc_txt_var.get().replace("\\n", "\n"))),
+        refresh_all()
+    )).pack(side="left", padx=2)
+    ttk.Button(mb_box, text="Play", command=lambda: with_dev(lambda d: d.play_macro(mc_idx_var.get() - 1))).pack(side="left", padx=2)
+
     # 4. Bottom EEPROM Save / Reload / Typer Controls
     f_bot = ttk.Frame(root)
     f_bot.pack(fill="x", padx=10, pady=8)
@@ -873,6 +1145,36 @@ def launch_gtk4_gui():
         km_box.append(btn_remap)
 
         vbox.append(Gtk.Separator())
+        vbox.append(Gtk.Label(label="v2.4 Keyboard Lock & 10-Slot Fn+Key Text Macros", xalign=0))
+        sm_grid = Gtk.Grid(column_spacing=8, row_spacing=6)
+        vbox.append(sm_grid)
+        nonmod_names = [k[0] for k in KEY_TABLE if k[2]]
+        lk_key_dd = Gtk.DropDown.new_from_strings(["NONE"] + nonmod_names)
+        lk_fn_chk = Gtk.CheckButton(label="Fn+Key")
+        lk_pwd_ent = Gtk.Entry(placeholder_text="Password (1-16 chars)")
+        lk_pwd_ent.set_visibility(False)
+        btn_lk_set = Gtk.Button(label="Apply Lock Setup")
+        btn_lk_now = Gtk.Button(label="Lock Now")
+        sm_grid.attach(Gtk.Label(label="Lock Key:"), 0, 0, 1, 1)
+        sm_grid.attach(lk_key_dd, 1, 0, 1, 1)
+        sm_grid.attach(lk_fn_chk, 2, 0, 1, 1)
+        sm_grid.attach(lk_pwd_ent, 3, 0, 1, 1)
+        sm_grid.attach(btn_lk_set, 4, 0, 1, 1)
+        sm_grid.attach(btn_lk_now, 5, 0, 1, 1)
+
+        mc_slot_sp = Gtk.SpinButton.new_with_range(1, 10, 1)
+        mc_key_dd  = Gtk.DropDown.new_from_strings(nonmod_names)
+        mc_txt_ent = Gtk.Entry(placeholder_text="Macro text (up to 96 chars, \\n for Enter)")
+        btn_mc_set = Gtk.Button(label="Write Macro")
+        btn_mc_ply = Gtk.Button(label="Play")
+        sm_grid.attach(Gtk.Label(label="Macro #1-10:"), 0, 1, 1, 1)
+        sm_grid.attach(mc_slot_sp, 1, 1, 1, 1)
+        sm_grid.attach(mc_key_dd, 2, 1, 1, 1)
+        sm_grid.attach(mc_txt_ent, 3, 1, 1, 1)
+        sm_grid.attach(btn_mc_set, 4, 1, 1, 1)
+        sm_grid.attach(btn_mc_ply, 5, 1, 1, 1)
+
+        vbox.append(Gtk.Separator())
         bot_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         vbox.append(bot_box)
         btn_refresh = Gtk.Button(label="Refresh")
@@ -964,6 +1266,32 @@ def launch_gtk4_gui():
             kname = key_names[int(km_key_dd.get_selected())]
             mod, code = parse_key_name(kname)
             with_gtk_dev(lambda d: d.write_key(slot_num, mod, code), do_refresh=True)
+
+        def on_lk_set(*_):
+            def _do(d):
+                pw = lk_pwd_ent.get_text()
+                if pw:
+                    d.set_password(pw)
+                sel = int(lk_key_dd.get_selected())
+                if sel == 0:
+                    d.set_lock_trigger(SECURITY_SLOT_NONE, lk_fn_chk.get_active())
+                else:
+                    km, kc = parse_key_name(nonmod_names[sel - 1])
+                    hits = [s for s, _, m, c, _ in d.read_keymap() if s != 105 and m == km and c == kc]
+                    if hits:
+                        d.set_lock_trigger(hits[0], lk_fn_chk.get_active())
+            with_gtk_dev(_do, do_refresh=True)
+
+        def on_mc_set(*_):
+            idx = int(mc_slot_sp.get_value()) - 1
+            _, tk = parse_key_name(nonmod_names[int(mc_key_dd.get_selected())])
+            txt = mc_txt_ent.get_text().replace("\\n", "\n").replace("\\t", "\t")
+            with_gtk_dev(lambda d: d.write_macro(idx, tk, txt), do_refresh=True)
+
+        btn_lk_set.connect("clicked", on_lk_set)
+        btn_lk_now.connect("clicked", lambda *_: with_gtk_dev(lambda d: d.lock_now(), do_refresh=True))
+        btn_mc_set.connect("clicked", on_mc_set)
+        btn_mc_ply.connect("clicked", lambda *_: with_gtk_dev(lambda d: d.play_macro(int(mc_slot_sp.get_value()) - 1)))
 
         btn_rgb.connect("clicked", on_apply_rgb)
         btn_apply_ka.connect("clicked", lambda *_: push_ka(False))
@@ -1126,7 +1454,11 @@ def main():
         idx = sys.argv.index("--cli")
         cli_argv = sys.argv[idx + 1:]
         p = argparse.ArgumentParser(prog="chimera_km7_ui.py --cli")
-        p.add_argument("action", choices=["info", "demo", "pulse-mouse", "pulse-numlock", "type-config", "type-guide", "set", "save", "reload", "reset"])
+        p.add_argument("action", choices=[
+            "info", "demo", "pulse-mouse", "pulse-numlock", "type-config", "type-guide",
+            "set", "save", "reload", "reset",
+            "lock-set", "lock-now", "macro-list", "macro-set", "macro-clear", "macro-play",
+        ])
         p.add_argument("--mouse", choices=["on", "off"])
         p.add_argument("--boot-demo", choices=["on", "off"])
         p.add_argument("--mouse-interval", type=int)
@@ -1141,6 +1473,12 @@ def main():
         p.add_argument("--rgb-color")
         p.add_argument("--brightness", type=int)
         p.add_argument("--speed", type=int)
+        p.add_argument("--lock-key")
+        p.add_argument("--lock-fn", choices=["on", "off"])
+        p.add_argument("--password")
+        p.add_argument("--macro-slot", type=int)
+        p.add_argument("--macro-key")
+        p.add_argument("--macro-text")
         p.add_argument("--save", action="store_true")
         run_cli(p.parse_args(cli_argv))
         return

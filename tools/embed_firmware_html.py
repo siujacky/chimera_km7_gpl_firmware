@@ -33,7 +33,7 @@ def main():
 
     replacement = (
         f"{BEGIN_MARK}\n"
-        f'const EMBEDDED_FW_VER = "2.3";\n'
+        f'const EMBEDDED_FW_VER = "2.4";\n'
         f'const EMBEDDED_FW_SHA256 = "{sha256}";\n'
         f"const EMBEDDED_FW_B64 = [\n{wrapped}\n].join(\"\");\n"
         f"{END_MARK}"

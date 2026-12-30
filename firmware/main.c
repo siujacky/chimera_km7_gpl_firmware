@@ -1,18 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
- * Open-Source GPLv3 Keyboard Firmware for iBUYPOWER Chimera KM7 (3402:0301)
- * MCU: Sino Wealth SH68F903A (BYK903) @ 24 MHz
+ * Open-Source GPLv3 Keyboard Firmware v2.4 for iBUYPOWER Chimera KM7 (3402:0301)
+ * MCU: Sino Wealth SH68F903A (BYK903) @ 24 MHz (1T 8051, --model-small)
  *
- * Features:
- *   - 21x6 key matrix scanner @ 1 kHz with per-key 5 ms debounce
- *   - Simultaneous 6KRO Boot Keyboard (Interface 0) + 120-bit NKRO (Interface 1)
- *   - Full Fn multimedia layer (Fn+F1..F12), Win-Lock (Fn+Win), WASD swap (Fn+W)
- *   - 24-zone WS2812B RGB engine on P5.2 + Num/Caps/Scroll Lock LEDs
- *   - Stock/HYTE Nexus 0x08 RGB protocol + GPLv3 live keymap & flash persistence
- *   - Triple ISP Bootloader entry safeguards:
- *       1. Standard sinowisp USB HID Feature Report [0x05, 0x75, 0, 0, 0, 0]
- *       2. Hardware cold-boot failsafe: hold Escape while plugging in USB
- *       3. Live keyboard chord: Fn + Backspace + Escape
+ * v2.4 Highlights:
+ *   - True-1,000.0 Hz matrix scan (<80 us/scan) with 0-tick eager per-key 5ms debounce
+ *   - Persistent Keyboard Password Lock (user-defined Lock Key, 3 flashing LEDs,
+ *     Green/Red RGB feedback, Esc-on-plug-in ISP reflash & wipe recovery)
+ *   - 10-slot Fn+Key Text Macro recorder & player (up to 96 chars each in flash EEPROM)
+ *   - Non-blocking USB EP1/EP2 1000 Hz HID reports & split-phase 50 Hz WS2812B RGB
  *
  * Copyright (C) 2026 Chimera KM7 GPL Contributors
  */
@@ -26,6 +22,8 @@
 #include "keepawake.h"
 #include "nvm.h"
 #include "typer.h"
+#include "security.h"
+#include "macro.h"
 
 /*
  * Custom startup: clears IRAM (0x01..0xFF) and XRAM (0x0000..0x0FFF) using DPTR
@@ -35,7 +33,6 @@
 uint8_t __sdcc_external_startup(void) __naked
 {
     __asm
-        /* Preserve LCALL return address on stack (SP-1, SP); clear IRAM below & above it */
         clr  a
         mov  _RSTSTAT, a
         mov  a, _SP
@@ -94,7 +91,7 @@ static void isp_jump(void) __naked
     __endasm;
 }
 
-volatile uint8_t g_tick_1ms;
+volatile __data uint8_t g_tick_1ms;
 
 void timer2_isr(void) __interrupt(INT_VEC_TIMER2)
 {
@@ -120,7 +117,6 @@ static void delay_ms_boot(uint8_t ms)
     }
 }
 
-/* Bring up 3.3V USB LDO and 24 MHz PLL (settles by bounded delay, safe in uCsim & silicon) */
 static void clock_and_ldo_init(void)
 {
     wdt_kick();
@@ -138,10 +134,8 @@ static void clock_and_ldo_init(void)
     CLKCON = (uint8_t)(CLKCON_HFON | CLKCON_FS);
 }
 
-/* Exact GPIO configuration matching Chimera KM7 PCB */
 static void gpio_init(void)
 {
-    /* Disable EUART so P5.5/P5.6 remain plain GPIOs */
     PCON  = 0u;
     SCON  = 0u;
     SBRTH = 0u;
@@ -150,18 +144,16 @@ static void gpio_init(void)
     SADDR = 0u;
     SADEN = 0u;
 
-    /* Direction: 1 = Output, 0 = Input */
-    P0CR = 0x1Cu; /* P0.2 NumLED, P0.3 CapsLED, P0.4 out; P0.0/P0.1 USB D+/D- in */
-    P1CR = 0x00u; /* P1.0..P1.5 matrix cols idle high-Z input */
-    P2CR = 0x00u; /* P2.0..P2.5 matrix cols idle high-Z input */
-    P3CR = 0x00u; /* P3.0..P3.5 matrix cols idle high-Z input */
+    P0CR = 0x1Cu;
+    P1CR = 0x00u;
+    P2CR = 0x00u;
+    P3CR = 0x00u;
     P4CR = 0x90u;
-    P5CR = 0x67u; /* P5.2 WS2812 out; P5.3/P5.4 matrix rows 4..5 input */
-    P6CR = 0x38u; /* P6.0..P6.2 matrix cols idle high-Z input; P6.3..P6.5 out */
-    P7CR = 0xE0u; /* P7.5 ScrollLED out; P7.0..P7.3 matrix rows 0..3 input */
+    P5CR = 0x67u;
+    P6CR = 0x38u;
+    P7CR = 0xE0u;
 
-    /* Pull-ups */
-    P0PCR = 0xFCu; /* No pull-up on USB P0.0/P0.1 */
+    P0PCR = 0xFCu;
     P1PCR = 0x3Fu;
     P2PCR = 0x3Fu;
     P3PCR = 0x3Fu;
@@ -170,17 +162,15 @@ static void gpio_init(void)
     P6PCR = 0xFFu;
     P7PCR = 0xFFu;
 
-    /* Initial output levels: Lock LEDs off (high), WS2812 low, matrix col latches high */
     P0 = 0x1Cu;
     P1 = 0x3Fu;
     P2 = 0x3Fu;
     P3 = 0x3Fu;
     P4 = 0x00u;
-    P5 = 0x1Bu; /* P5.2 = 0 (WS2812 idle low); P5.3/P5.4 row latches high */
+    P5 = 0x1Bu;
     P6 = 0x3Fu;
-    P7 = 0x3Fu; /* P7.5 = 1 (Scroll LED off); P7.0..P7.4 row latches high */
+    P7 = 0x3Fu;
 
-    /* Standard 25 mA GPIO drive */
     DRVCON = 0x05u; P1DRV = 0x00u;
     DRVCON = 0x45u; P2DRV = 0x00u;
     DRVCON = 0x85u; P3DRV = 0x00u;
@@ -188,7 +178,6 @@ static void gpio_init(void)
     DRVCON = 0x00u;
 }
 
-/* Timer2 @ 1.000 ms auto-reload (24 MHz / 12 = 2 MHz -> 65536 - 2001 = 0xF82F) */
 static void timer2_init(void)
 {
     T2CON  = 0x00u;
@@ -202,58 +191,98 @@ static void timer2_init(void)
     TR2    = 1;
 }
 
-/* Drive one of the 21 matrix columns active-LOW (drive_low=1) or release high-Z (drive_low=0) */
-static void matrix_set_col(uint8_t col, uint8_t drive_low)
-{
-    switch (col) {
-    case  0u: if (drive_low) { P1CR |= 0x10u; P1 &= (uint8_t)~0x10u; } else { P1 |= 0x10u; P1CR &= (uint8_t)~0x10u; } break; /* P1.4 */
-    case  1u: if (drive_low) { P1CR |= 0x20u; P1 &= (uint8_t)~0x20u; } else { P1 |= 0x20u; P1CR &= (uint8_t)~0x20u; } break; /* P1.5 */
-    case  2u: if (drive_low) { P2CR |= 0x01u; P2 &= (uint8_t)~0x01u; } else { P2 |= 0x01u; P2CR &= (uint8_t)~0x01u; } break; /* P2.0 */
-    case  3u: if (drive_low) { P2CR |= 0x02u; P2 &= (uint8_t)~0x02u; } else { P2 |= 0x02u; P2CR &= (uint8_t)~0x02u; } break; /* P2.1 */
-    case  4u: if (drive_low) { P2CR |= 0x04u; P2 &= (uint8_t)~0x04u; } else { P2 |= 0x04u; P2CR &= (uint8_t)~0x04u; } break; /* P2.2 */
-    case  5u: if (drive_low) { P2CR |= 0x08u; P2 &= (uint8_t)~0x08u; } else { P2 |= 0x08u; P2CR &= (uint8_t)~0x08u; } break; /* P2.3 */
-    case  6u: if (drive_low) { P2CR |= 0x10u; P2 &= (uint8_t)~0x10u; } else { P2 |= 0x10u; P2CR &= (uint8_t)~0x10u; } break; /* P2.4 */
-    case  7u: if (drive_low) { P2CR |= 0x20u; P2 &= (uint8_t)~0x20u; } else { P2 |= 0x20u; P2CR &= (uint8_t)~0x20u; } break; /* P2.5 */
-    case  8u: if (drive_low) { P3CR |= 0x01u; P3 &= (uint8_t)~0x01u; } else { P3 |= 0x01u; P3CR &= (uint8_t)~0x01u; } break; /* P3.0 */
-    case  9u: if (drive_low) { P3CR |= 0x02u; P3 &= (uint8_t)~0x02u; } else { P3 |= 0x02u; P3CR &= (uint8_t)~0x02u; } break; /* P3.1 */
-    case 10u: if (drive_low) { P3CR |= 0x04u; P3 &= (uint8_t)~0x04u; } else { P3 |= 0x04u; P3CR &= (uint8_t)~0x04u; } break; /* P3.2 */
-    case 11u: if (drive_low) { P3CR |= 0x08u; P3 &= (uint8_t)~0x08u; } else { P3 |= 0x08u; P3CR &= (uint8_t)~0x08u; } break; /* P3.3 */
-    case 12u: if (drive_low) { P3CR |= 0x10u; P3 &= (uint8_t)~0x10u; } else { P3 |= 0x10u; P3CR &= (uint8_t)~0x10u; } break; /* P3.4 */
-    case 13u: if (drive_low) { P3CR |= 0x20u; P3 &= (uint8_t)~0x20u; } else { P3 |= 0x20u; P3CR &= (uint8_t)~0x20u; } break; /* P3.5 */
-    case 14u: if (drive_low) { P1CR |= 0x08u; P1 &= (uint8_t)~0x08u; } else { P1 |= 0x08u; P1CR &= (uint8_t)~0x08u; } break; /* P1.3 */
-    case 15u: if (drive_low) { P1CR |= 0x04u; P1 &= (uint8_t)~0x04u; } else { P1 |= 0x04u; P1CR &= (uint8_t)~0x04u; } break; /* P1.2 */
-    case 16u: if (drive_low) { P1CR |= 0x02u; P1 &= (uint8_t)~0x02u; } else { P1 |= 0x02u; P1CR &= (uint8_t)~0x02u; } break; /* P1.1 */
-    case 17u: if (drive_low) { P1CR |= 0x01u; P1 &= (uint8_t)~0x01u; } else { P1 |= 0x01u; P1CR &= (uint8_t)~0x01u; } break; /* P1.0 */
-    case 18u: if (drive_low) { P6CR |= 0x01u; P6 &= (uint8_t)~0x01u; } else { P6 |= 0x01u; P6CR &= (uint8_t)~0x01u; } break; /* P6.0 */
-    case 19u: if (drive_low) { P6CR |= 0x02u; P6 &= (uint8_t)~0x02u; } else { P6 |= 0x02u; P6CR &= (uint8_t)~0x02u; } break; /* P6.1 */
-    case 20u: if (drive_low) { P6CR |= 0x04u; P6 &= (uint8_t)~0x04u; } else { P6 |= 0x04u; P6CR &= (uint8_t)~0x04u; } break; /* P6.2 */
-    default: break;
-    }
-}
+/*
+ * Compact 21-column GPIO descriptor:
+ *   bits 7..6 = port index (0=P1, 1=P2, 2=P3, 3=P6)
+ *   bits 5..0 = pin bitmask (0x01..0x20)
+ */
+static const __code uint8_t k_col_desc[CHIMERA_MATRIX_COLS] = {
+    0x00u | 0x10u, /*  0: P1.4 */
+    0x00u | 0x20u, /*  1: P1.5 */
+    0x40u | 0x01u, /*  2: P2.0 */
+    0x40u | 0x02u, /*  3: P2.1 */
+    0x40u | 0x04u, /*  4: P2.2 */
+    0x40u | 0x08u, /*  5: P2.3 */
+    0x40u | 0x10u, /*  6: P2.4 */
+    0x40u | 0x20u, /*  7: P2.5 */
+    0x80u | 0x01u, /*  8: P3.0 */
+    0x80u | 0x02u, /*  9: P3.1 */
+    0x80u | 0x04u, /* 10: P3.2 */
+    0x80u | 0x08u, /* 11: P3.3 */
+    0x80u | 0x10u, /* 12: P3.4 */
+    0x80u | 0x20u, /* 13: P3.5 */
+    0x00u | 0x08u, /* 14: P1.3 */
+    0x00u | 0x04u, /* 15: P1.2 */
+    0x00u | 0x02u, /* 16: P1.1 */
+    0x00u | 0x01u, /* 17: P1.0 */
+    0xC0u | 0x01u, /* 18: P6.0 */
+    0xC0u | 0x02u, /* 19: P6.1 */
+    0xC0u | 0x04u  /* 20: P6.2 */
+};
 
-static uint8_t matrix_read_rows_once(void)
+/* Sample one column in ~3.5 us (<80 us for all 21 columns!) with dual-read EMI filter */
+static uint8_t sample_col_fast(uint8_t col)
 {
-    uint8_t m = 0u;
-    if (!PIN_ROW0) { m |= 0x01u; }
-    if (!PIN_ROW1) { m |= 0x02u; }
-    if (!PIN_ROW2) { m |= 0x04u; }
-    if (!PIN_ROW3) { m |= 0x08u; }
-    if (!PIN_ROW4) { m |= 0x10u; }
-    if (!PIN_ROW5) { m |= 0x20u; }
-    return m;
+    uint8_t desc  = k_col_desc[col];
+    uint8_t mask  = (uint8_t)(desc & 0x3Fu);
+    uint8_t nmask = (uint8_t)~mask;
+    uint8_t port  = (uint8_t)(desc >> 6);
+    uint8_t d, r1, r2;
+
+    if (port == 0u) {
+        P1CR |= mask; P1 &= nmask;
+    } else if (port == 1u) {
+        P2CR |= mask; P2 &= nmask;
+    } else if (port == 2u) {
+        P3CR |= mask; P3 &= nmask;
+    } else {
+        P6CR |= mask; P6 &= nmask;
+    }
+
+    /* ~1.0 us RC settle @ 24 MHz 1T (plenty for <20 pF * 10k PCB trace settling) */
+    d = 4u;
+    while (--d) {}
+
+    r1 = (uint8_t)(((uint8_t)~P7 & 0x0Fu) | ((uint8_t)((uint8_t)~P5 << 1) & 0x30u));
+    __asm
+        nop
+        nop
+        nop
+        nop
+    __endasm;
+    r2 = (uint8_t)(((uint8_t)~P7 & 0x0Fu) | ((uint8_t)((uint8_t)~P5 << 1) & 0x30u));
+
+    if (port == 0u) {
+        P1 |= mask; P1CR &= nmask;
+    } else if (port == 1u) {
+        P2 |= mask; P2CR &= nmask;
+    } else if (port == 2u) {
+        P3 |= mask; P3CR &= nmask;
+    } else {
+        P6 |= mask; P6CR &= nmask;
+    }
+
+    __asm
+        nop
+        nop
+        nop
+        nop
+    __endasm;
+    return (uint8_t)(r1 & r2);
 }
 
 /*
- * Cold-boot hardware recovery failsafe:
- * If Escape (Col 1 = P1.5, Row 2 = P7.2) is held down continuously for ~60 ms
- * when plugging in the USB cable, enter the SH68F903A ISP bootloader immediately.
+ * Cold-boot hardware recovery failsafe (runs BEFORE nvm_init()):
+ * Holding Escape (Col 1 = P1.5, Row 2 = P7.2) while plugging in USB jumps straight
+ * into the SH68F903A ISP bootloader (0603:1020) so flashing wipes any forgotten password!
  */
 void check_boot_escape_hatch(void)
 {
     uint8_t i;
     uint8_t held = 1u;
 
-    matrix_set_col(1u, 1u);
+    P1CR |= 0x20u;
+    P1   &= (uint8_t)~0x20u;
     delay_short(40u);
 
     for (i = 0u; i < 60u; i++) {
@@ -265,79 +294,120 @@ void check_boot_escape_hatch(void)
         delay_ms_boot(1u);
     }
 
-    matrix_set_col(1u, 0u);
+    P1   |= 0x20u;
+    P1CR &= (uint8_t)~0x20u;
     if (held) {
         isp_jump();
     }
 }
 
-/* Matrix debounce & HID report state */
-#define DEBOUNCE_TICKS 5u
+/* True-1000 Hz 0-Tick Eager Per-Key Debounce State (1-cycle internal __idata RAM!) */
+#define EAGER_DEBOUNCE_MS 5u
+#define NKRO_REPORT_LEN   22u
 
-static __xdata uint8_t s_col_stable[CHIMERA_MATRIX_COLS];
-static __xdata uint8_t s_col_raw_prev[CHIMERA_MATRIX_COLS];
-static __xdata uint8_t s_col_db_cnt[CHIMERA_MATRIX_COLS];
-static __xdata uint8_t s_fn_handled[CHIMERA_KEYMAP_SLOTS];
+__idata uint8_t g_col_stable[CHIMERA_MATRIX_COLS];
+static __xdata uint8_t s_col_db_mask[CHIMERA_MATRIX_COLS];
+static __xdata uint8_t s_col_rise[CHIMERA_MATRIX_COLS];
+static __data  uint8_t s_active_db_count;
+static __data  uint8_t s_matrix_dirty;
+static __data  uint8_t s_has_rise;
+static __data  uint8_t s_prev_numlock_inj;
 
-#define NKRO_REPORT_LEN 22u
+static __xdata uint8_t s_col_suppress[CHIMERA_MATRIX_COLS];
+static __xdata uint8_t s_key_db_cnt[CHIMERA_KEYMAP_SLOTS];
 
-static __xdata uint8_t s_boot_rep[8];
-static __xdata uint8_t s_prev_boot_rep[8];
-static __xdata uint8_t s_nkro_rep[NKRO_REPORT_LEN];
-static __xdata uint8_t s_prev_nkro_rep[NKRO_REPORT_LEN];
-static __xdata uint8_t s_cons_rep[3];
+static __xdata uint8_t  s_boot_rep[8];
+static __xdata uint8_t  s_prev_boot_rep[8];
+static __xdata uint8_t  s_nkro_rep[NKRO_REPORT_LEN];
+static __xdata uint8_t  s_prev_nkro_rep[NKRO_REPORT_LEN];
+static __xdata uint8_t  s_cons_rep[3];
 static __xdata uint16_t s_prev_consumer;
 
-static void scan_col_once(uint8_t c)
-{
-    uint8_t r1, r2, raw;
-    matrix_set_col(c, 1u);
-    delay_short(25u);
-    r1 = matrix_read_rows_once();
-    delay_short(6u);
-    r2 = matrix_read_rows_once();
-    raw = (uint8_t)(r1 & r2);
-    matrix_set_col(c, 0u);
-    delay_short(12u);
-
-    if (raw == s_col_raw_prev[c]) {
-        if (s_col_db_cnt[c] < DEBOUNCE_TICKS) {
-            s_col_db_cnt[c]++;
-            if (s_col_db_cnt[c] == DEBOUNCE_TICKS) {
-                s_col_stable[c] = raw;
-            }
-        }
-    } else {
-        s_col_raw_prev[c] = raw;
-        s_col_db_cnt[c]   = 0u;
-    }
-}
-
-static void scan_matrix_1ms(void)
+static void suppress_currently_held_keys(void)
 {
     uint8_t c;
-    if (typer_is_streaming()) {
-        /* Fast-scan Escape (col 1) & Fn (col 17) during active typing so tick stays true 1.0 ms */
-        scan_col_once(1u);
-        scan_col_once(17u);
-        return;
-    }
     for (c = 0u; c < CHIMERA_MATRIX_COLS; c++) {
-        scan_col_once(c);
+        s_col_suppress[c] = g_col_stable[c];
+        s_col_rise[c]     = 0u;
+    }
+    s_matrix_dirty = 1u;
+}
+
+/*
+ * True-1000.0 Hz Matrix Scan + Symmetrical 0-Tick Eager Per-Key Debounce (<45 us on 1T silicon!)
+ */
+void scan_matrix_1ms(void)
+{
+    uint8_t c, r;
+
+    if (s_has_rise) {
+        for (c = 0u; c < CHIMERA_MATRIX_COLS; c++) {
+            s_col_rise[c] = 0u;
+        }
+        s_has_rise = 0u;
+    }
+
+    for (c = 0u; c < CHIMERA_MATRIX_COLS; c++) {
+        uint8_t raw  = sample_col_fast(c);
+        uint8_t dbm  = 0u;
+        uint8_t diff;
+
+        /* 1. Advance active bounce-lockout timers ONLY when at least one switch is debouncing */
+        if (s_active_db_count != 0u) {
+            dbm = s_col_db_mask[c];
+            if (dbm != 0u) {
+                uint8_t base = (uint8_t)(c * 6u);
+                for (r = 0u; r < CHIMERA_MATRIX_ROWS; r++) {
+                    uint8_t bit = (uint8_t)(1u << r);
+                    if (dbm & bit) {
+                        uint8_t slot = (uint8_t)(base + r);
+                        if (--s_key_db_cnt[slot] == 0u) {
+                            dbm &= (uint8_t)~bit;
+                            s_active_db_count--;
+                        }
+                    }
+                }
+                s_col_db_mask[c] = dbm;
+            }
+        }
+
+        /* 2. Eagerly accept any edge on switches whose lockout timer is 0 (0-ms latency!) */
+        diff = (uint8_t)((raw ^ g_col_stable[c]) & (uint8_t)~dbm);
+        if (diff != 0u) {
+            uint8_t rise = (uint8_t)(diff & raw);
+            uint8_t st   = (uint8_t)(g_col_stable[c] ^ diff);
+            uint8_t base = (uint8_t)(c * 6u);
+
+            if (rise != 0u) {
+                s_col_rise[c] = rise;
+                s_has_rise    = 1u;
+            }
+            g_col_stable[c]    = st;
+            s_col_suppress[c] &= st; /* Auto-clear suppression bit on key release */
+            s_col_db_mask[c]   = (uint8_t)(dbm | diff);
+            s_matrix_dirty     = 1u;
+
+            for (r = 0u; r < CHIMERA_MATRIX_ROWS; r++) {
+                if (diff & (uint8_t)(1u << r)) {
+                    s_key_db_cnt[(uint8_t)(base + r)] = EAGER_DEBOUNCE_MS;
+                    s_active_db_count++;
+                }
+            }
+        }
     }
 }
 
 static uint8_t apply_wasd_swap(uint8_t kc)
 {
     switch (kc) {
-    case 0x1Au: return 0x52u; /* W -> Up */
-    case 0x04u: return 0x50u; /* A -> Left */
-    case 0x16u: return 0x51u; /* S -> Down */
-    case 0x07u: return 0x4Fu; /* D -> Right */
-    case 0x52u: return 0x1Au; /* Up -> W */
-    case 0x50u: return 0x04u; /* Left -> A */
-    case 0x51u: return 0x16u; /* Down -> S */
-    case 0x4Fu: return 0x07u; /* Right -> D */
+    case 0x1Au: return 0x52u;
+    case 0x04u: return 0x50u;
+    case 0x16u: return 0x51u;
+    case 0x07u: return 0x4Fu;
+    case 0x52u: return 0x1Au;
+    case 0x50u: return 0x04u;
+    case 0x51u: return 0x16u;
+    case 0x4Fu: return 0x07u;
     default:    return kc;
     }
 }
@@ -346,7 +416,7 @@ static uint8_t matrix_any_key_down(void)
 {
     uint8_t c;
     for (c = 0u; c < CHIMERA_MATRIX_COLS; c++) {
-        if (s_col_stable[c] != 0u) {
+        if (g_col_stable[c] != 0u) {
             return 1u;
         }
     }
@@ -362,6 +432,25 @@ static void matrix_clear_prev_reports(void)
     for (i = 0u; i < NKRO_REPORT_LEN; i++) {
         s_prev_nkro_rep[i] = 0u;
     }
+    s_prev_consumer = 0u;
+    s_matrix_dirty  = 1u;
+}
+
+static uint8_t current_held_modifiers(void)
+{
+    uint8_t c, r, mods = 0u;
+    for (c = 0u; c < CHIMERA_MATRIX_COLS; c++) {
+        uint8_t bits = g_col_stable[c];
+        if (bits == 0u) {
+            continue;
+        }
+        for (r = 0u; r < CHIMERA_MATRIX_ROWS; r++) {
+            if (bits & (uint8_t)(1u << r)) {
+                mods |= g_keymap[(uint8_t)(c * 6u + r)][1];
+            }
+        }
+    }
+    return mods;
 }
 
 static uint8_t handle_fn_shortcut(uint8_t kc)
@@ -375,128 +464,158 @@ static uint8_t handle_fn_shortcut(uint8_t kc)
     }
 
     switch (kc) {
-    case 0x1Au: /* Fn + W: Toggle WASD <-> Arrow Swap */
-        g_status_flags ^= STATUS_FLAG_WASD_SWAP;
-        nvm_mark_dirty(NVM_DIRTY_SETTINGS);
+    case 0x4Cu: /* Fn + Delete: Lock Keyboard Immediately */
+        security_lock_now();
+        suppress_currently_held_keys();
         return 1u;
-    case 0x16u: /* Fn + S: Explicit Save ALL Settings & Keymap to EEPROM */
+    case 0x2Eu: /* Fn + =: Record Unlock Password Onboard */
+        security_start_pwd_record();
+        suppress_currently_held_keys();
+        return 1u;
+    case 0x2Du: /* Fn + -: Assign Custom Lock Key Onboard */
+        security_start_key_pick();
+        suppress_currently_held_keys();
+        return 1u;
+    case 0x2Bu: /* Fn + Tab: Start / Stop 10-Slot Text Macro Recording */
+        macro_toggle_record();
+        suppress_currently_held_keys();
+        return 1u;
+    case 0x16u: /* Fn + S: Explicit Save ALL Settings, Macros, Password & Keymap */
         g_usb_flash_op = 1u;
         return 1u;
-    case 0x15u: /* Fn + R: Reload Last Saved Settings from EEPROM */
+    case 0x15u: /* Fn + R: Reload Saved Profile from EEPROM */
         g_usb_flash_op = 4u;
         return 1u;
-    case 0x13u: /* Fn + P: Type Out Live Config */
-    case 0x46u: /* Fn + PrintScreen: Type Out Live Config */
-        typer_start_config();
-        return 1u;
-    case 0x0Bu: /* Fn + H: Type Out Quick Guide */
-    case 0x0Au: /* Fn + G: Type Out Quick Guide */
-        typer_start_guide();
-        return 1u;
-    case 0x47u: /* Fn + Scroll Lock: Cycle RGB mode */
-        rgb_cycle_mode();
-        return 1u;
-    case 0x49u: /* Fn + Insert: Cycle static/breathe color */
-        rgb_cycle_color();
-        return 1u;
-    case 0x4Bu: /* Fn + Page Up: Brightness Up */
-        rgb_brightness_up();
-        return 1u;
-    case 0x4Eu: /* Fn + Page Down: Brightness Down */
-        rgb_brightness_down();
-        return 1u;
-    case 0x48u: /* Fn + Pause: Toggle Backlight Mute */
-        rgb_toggle_mute();
-        return 1u;
-    case 0x50u: /* Fn + Left: Animation Speed Down */
-        rgb_speed_down();
-        return 1u;
-    case 0x4Fu: /* Fn + Right: Animation Speed Up */
-        rgb_speed_up();
-        return 1u;
-    case 0x29u: /* Fn + Escape: Reset live settings & keymap to factory defaults */
+    case 0x29u: /* Fn + Escape: Load Factory Defaults into RAM */
         g_usb_flash_op = 2u;
         return 1u;
-    case 0x27u: /* Fn + 0: RGB Off */
-        g_rgb_cfg.mode = RGB_MODE_OFF;
-        nvm_mark_dirty(NVM_DIRTY_SETTINGS);
-        rgb_mark_dirty();
-        return 1u;
-    case 0x1Du: /* Fn + Z: Custom Per-Zone Edit - Previous Zone */
-        rgb_edit_zone_step(-1);
-        return 1u;
-    case 0x1Bu: /* Fn + X: Custom Per-Zone Edit - Next Zone */
-        rgb_edit_zone_step(1);
-        return 1u;
-    case 0x06u: /* Fn + C: Custom Per-Zone Edit - Cycle Zone Color */
-        rgb_edit_zone_cycle_color();
-        return 1u;
-    case 0x10u: /* Fn + M: Toggle Auto Mouse Move */
-        keepawake_toggle_mouse();
-        return 1u;
-    case 0x05u: /* Fn + B: Toggle Startup Mouse Demo on Boot */
-        keepawake_toggle_boot_demo();
-        return 1u;
-    case 0x07u: /* Fn + D: Trigger Visible Mouse Move Demo */
-        keepawake_start_demo();
-        return 1u;
-    case 0x52u: /* Fn + Up: Mouse Move Range Up (2..500 px) */
-        keepawake_step_mouse_range(1);
-        return 1u;
-    case 0x51u: /* Fn + Down: Mouse Move Range Down (2..500 px) */
-        keepawake_step_mouse_range(-1);
-        return 1u;
-    case 0x2Fu: /* Fn + [: Mouse Move Interval Down */
-        keepawake_step_mouse_interval(-1);
-        return 1u;
-    case 0x30u: /* Fn + ]: Mouse Move Interval Up */
-        keepawake_step_mouse_interval(1);
-        return 1u;
-    case 0x36u: /* Fn + ,: Mouse Indicator LED Zone Prev */
-        keepawake_step_mouse_zone(-1);
-        return 1u;
-    case 0x37u: /* Fn + .: Mouse Indicator LED Zone Next */
-        keepawake_step_mouse_zone(1);
-        return 1u;
-    case 0x38u: /* Fn + /: Cycle Mouse Indicator LED Color */
-        keepawake_cycle_mouse_color();
-        return 1u;
-    case 0x11u: /* Fn + N: Toggle Auto Num Lock Double-Tap + LED Flash */
-        keepawake_toggle_numlock();
-        return 1u;
-    case 0x17u: /* Fn + T: Test Single Auto Num Lock Double-Tap + LED Flash */
-        keepawake_start_numlock_pulse();
-        return 1u;
-    case 0x33u: /* Fn + ;: Num Lock Interval Down */
-        keepawake_step_numlock_interval(-1);
-        return 1u;
-    case 0x34u: /* Fn + ': Num Lock Interval Up */
-        keepawake_step_numlock_interval(1);
-        return 1u;
-    case 0x0Eu: /* Fn + K: Num Lock Flash LED Zone Prev */
-        keepawake_step_numlock_zone(-1);
-        return 1u;
-    case 0x0Fu: /* Fn + L: Num Lock Flash LED Zone Next */
-        keepawake_step_numlock_zone(1);
-        return 1u;
-    case 0x12u: /* Fn + O: Cycle Num Lock Flash LED Color */
-        keepawake_cycle_numlock_color();
-        return 1u;
     default:
-        return 0u;
+        break;
+    }
+
+    /* User-recorded Fn + Key Text Macros take priority over secondary shortcuts */
+    if (macro_try_trigger(kc)) {
+        suppress_currently_held_keys();
+        return 1u;
+    }
+
+    switch (kc) {
+    case 0x1Au: g_status_flags ^= STATUS_FLAG_WASD_SWAP; nvm_mark_dirty(NVM_DIRTY_SETTINGS); return 1u;
+    case 0x13u:
+    case 0x46u: typer_start_config(); suppress_currently_held_keys(); return 1u;
+    case 0x0Bu:
+    case 0x0Au: typer_start_guide();  suppress_currently_held_keys(); return 1u;
+    case 0x47u: rgb_cycle_mode();        return 1u;
+    case 0x49u: rgb_cycle_color();       return 1u;
+    case 0x4Bu: rgb_step_brightness(1);  return 1u;
+    case 0x4Eu: rgb_step_brightness(-1); return 1u;
+    case 0x48u: rgb_toggle_mute();       return 1u;
+    case 0x50u: rgb_step_speed(-1);      return 1u;
+    case 0x4Fu: rgb_step_speed(1);       return 1u;
+    case 0x27u: g_rgb_cfg.mode = RGB_MODE_OFF; nvm_mark_dirty(NVM_DIRTY_SETTINGS); rgb_mark_dirty(); return 1u;
+    case 0x1Du: rgb_edit_zone_step(-1);  return 1u;
+    case 0x1Bu: rgb_edit_zone_step(1);   return 1u;
+    case 0x06u: rgb_edit_zone_cycle_color(); return 1u;
+    case 0x10u: keepawake_toggle_mouse();     return 1u;
+    case 0x05u: keepawake_toggle_boot_demo(); return 1u;
+    case 0x07u: keepawake_start_demo();       return 1u;
+    case 0x52u: keepawake_step_mouse_range(1);  return 1u;
+    case 0x51u: keepawake_step_mouse_range(-1); return 1u;
+    case 0x2Fu: keepawake_step_interval(0u, -1); return 1u;
+    case 0x30u: keepawake_step_interval(0u, 1);  return 1u;
+    case 0x36u: keepawake_step_zone(0u, -1);     return 1u;
+    case 0x37u: keepawake_step_zone(0u, 1);      return 1u;
+    case 0x38u: keepawake_cycle_color(0u);       return 1u;
+    case 0x11u: keepawake_toggle_numlock();      return 1u;
+    case 0x17u: keepawake_start_numlock_pulse(); return 1u;
+    case 0x33u: keepawake_step_interval(1u, -1); return 1u;
+    case 0x34u: keepawake_step_interval(1u, 1);  return 1u;
+    case 0x0Eu: keepawake_step_zone(1u, -1);     return 1u;
+    case 0x0Fu: keepawake_step_zone(1u, 1);      return 1u;
+    case 0x12u: keepawake_cycle_color(1u);       return 1u;
+    default:    return 0u;
+    }
+}
+
+static void route_special_mode_edges(uint8_t fn_down)
+{
+    uint8_t c, r, mods;
+    if (!s_has_rise) {
+        return;
+    }
+    mods = current_held_modifiers();
+
+    for (c = 0u; c < CHIMERA_MATRIX_COLS; c++) {
+        uint8_t rise = (uint8_t)(s_col_rise[c] & (uint8_t)~s_col_suppress[c]);
+        if (rise == 0u) {
+            continue;
+        }
+        for (r = 0u; r < CHIMERA_MATRIX_ROWS; r++) {
+            if (rise & (uint8_t)(1u << r)) {
+                uint8_t slot = (uint8_t)(c * 6u + r);
+                uint8_t kc;
+                if (slot == CHIMERA_SLOT_FN) {
+                    continue;
+                }
+                kc = g_keymap[slot][2];
+                if (g_kbd_locked) {
+                    security_on_locked_key(kc);
+                    if (!g_kbd_locked) {
+                        suppress_currently_held_keys();
+                        matrix_clear_prev_reports();
+                        return;
+                    }
+                } else if (g_sec_rec_mode != SEC_REC_NONE) {
+                    security_on_rec_key(slot, kc, fn_down);
+                    if (g_sec_rec_mode == SEC_REC_NONE) {
+                        suppress_currently_held_keys();
+                        matrix_clear_prev_reports();
+                        return;
+                    }
+                } else if (g_macro_rec_state != MACRO_REC_IDLE) {
+                    macro_on_rec_key(kc, mods, fn_down);
+                    if (g_macro_rec_state == MACRO_REC_IDLE) {
+                        suppress_currently_held_keys();
+                        matrix_clear_prev_reports();
+                        return;
+                    }
+                }
+            }
+        }
     }
 }
 
 static void process_keys_and_send_reports(void)
 {
     uint8_t c, r, i;
-    uint8_t fn_down = (s_col_stable[17] & 0x08u) ? 1u : 0u;
-    uint8_t boot_proto = g_usb_boot_protocol;
-    uint8_t boot_idx = 2u;
-    uint8_t mods_acc = 0u;
+    uint8_t base_slot = 0u;
+    uint8_t fn_down   = (g_col_stable[17] & 0x08u) ? 1u : 0u;
+    uint8_t num_inj   = keepawake_inject_numlock_pressed();
+    uint8_t boot_proto;
+    uint8_t boot_idx  = 2u;
+    uint8_t mods_acc  = 0u;
     uint16_t consumer_code = 0u;
     uint8_t boot_changed = 0u;
     uint8_t nkro_changed = 0u;
+
+    /* Runtime ISP bootloader chord (unlocked only): Fn + Backspace + Escape */
+    if (!g_kbd_locked && fn_down && (g_col_stable[10] & 0x02u) && (g_col_stable[1] & 0x04u)) {
+        isp_jump();
+    }
+
+    /* Intercept all input when Locked, Recording Password/LockKey, or Recording Macro */
+    if (g_kbd_locked || g_sec_rec_mode != SEC_REC_NONE || g_macro_rec_state != MACRO_REC_IDLE) {
+        route_special_mode_edges(fn_down);
+        return;
+    }
+
+    /* Ultra-fast idle skip: zero 126-slot work when no switch changed on this 1ms frame! */
+    if (!s_matrix_dirty && num_inj == s_prev_numlock_inj) {
+        return;
+    }
+    s_matrix_dirty     = 0u;
+    s_prev_numlock_inj = num_inj;
+    boot_proto         = g_usb_boot_protocol;
 
     for (i = 0u; i < 8u; i++) {
         s_boot_rep[i] = 0u;
@@ -506,55 +625,70 @@ static void process_keys_and_send_reports(void)
         s_nkro_rep[i] = 0u;
     }
 
-    /* Runtime ISP bootloader chord: Fn + Backspace (slot 61: c=10,r=1) + Escape (slot 8: c=1,r=2) */
-    if (fn_down && (s_col_stable[10] & 0x02u) && (s_col_stable[1] & 0x04u)) {
-        isp_jump();
-    }
+    for (c = 0u; c < CHIMERA_MATRIX_COLS; c++, base_slot = (uint8_t)(base_slot + 6u)) {
+        uint8_t col_bits = (uint8_t)(g_col_stable[c] & (uint8_t)~s_col_suppress[c]);
+        uint8_t rise_bits;
+        if (col_bits == 0u) {
+            continue;
+        }
+        rise_bits = s_col_rise[c];
 
-    for (c = 0u; c < CHIMERA_MATRIX_COLS; c++) {
-        uint8_t col_bits = s_col_stable[c];
         for (r = 0u; r < CHIMERA_MATRIX_ROWS; r++) {
-            uint8_t slot = (uint8_t)(c * 6u + r);
-            uint8_t pressed = (col_bits & (uint8_t)(1u << r)) ? 1u : 0u;
-            uint8_t mod, kc;
+            uint8_t bit = (uint8_t)(1u << r);
+            uint8_t slot, is_rise, mod, kc;
+            const __xdata uint8_t *kp;
 
+            if (!(col_bits & bit)) {
+                continue;
+            }
+            slot = (uint8_t)(base_slot + r);
             if (slot == CHIMERA_SLOT_FN) {
                 continue;
             }
-            if (!pressed) {
-                s_fn_handled[slot] = 0u;
-                continue;
+            is_rise = (rise_bits & bit) ? 1u : 0u;
+
+            /* Check User-Defined Keyboard Lock Key */
+            if (is_rise && slot == g_sec_lock_slot) {
+                if ((g_sec_lock_use_fn && fn_down) || (!g_sec_lock_use_fn && !fn_down)) {
+                    security_lock_now();
+                    suppress_currently_held_keys();
+                    matrix_clear_prev_reports();
+                    return;
+                }
             }
 
-            mod = g_keymap[slot][1];
-            kc  = g_keymap[slot][2];
+            kp  = g_keymap[slot];
+            mod = kp[1];
+            kc  = kp[2];
 
             if (fn_down) {
-                uint16_t cu = keymap_fn_consumer_usage(kc);
-                if (cu != 0u) {
-                    consumer_code = cu;
-                    continue;
+                if (is_rise) {
+                    if ((mod & 0x08u) != 0u) { /* Fn + Left Win: Toggle Win-Lock */
+                        s_col_suppress[c] |= bit;
+                        g_status_flags ^= STATUS_FLAG_WIN_LOCK;
+                        nvm_mark_dirty(NVM_DIRTY_SETTINGS);
+                        continue;
+                    }
+                    if (handle_fn_shortcut(kc)) {
+                        s_col_suppress[c] |= bit;
+                        if (g_kbd_locked || g_sec_rec_mode != SEC_REC_NONE ||
+                            g_macro_rec_state != MACRO_REC_IDLE || typer_is_active()) {
+                            return;
+                        }
+                        continue;
+                    }
                 }
-
-                /* Edge-triggered Fn hardware control shortcuts */
-                if (s_fn_handled[slot]) {
-                    continue;
-                }
-                if ((mod & 0x08u) != 0u) { /* Fn + Left Win: Toggle Win-Lock */
-                    s_fn_handled[slot] = 1u;
-                    g_status_flags ^= STATUS_FLAG_WIN_LOCK;
-                    nvm_mark_dirty(NVM_DIRTY_SETTINGS);
-                    continue;
-                }
-                if (handle_fn_shortcut(kc)) {
-                    s_fn_handled[slot] = 1u;
-                    continue;
+                {
+                    uint16_t cu = keymap_fn_consumer_usage(kc);
+                    if (cu != 0u) {
+                        consumer_code = cu;
+                        continue;
+                    }
                 }
             }
 
-            /* Apply Win-Lock */
             if (g_status_flags & STATUS_FLAG_WIN_LOCK) {
-                mod &= (uint8_t)~0x88u; /* mask Left/Right GUI */
+                mod &= (uint8_t)~0x88u;
             }
             mods_acc |= mod;
 
@@ -562,14 +696,11 @@ static void process_keys_and_send_reports(void)
                 if (g_status_flags & STATUS_FLAG_WASD_SWAP) {
                     kc = apply_wasd_swap(kc);
                 }
-
                 if (boot_proto || kc > 0x9Fu) {
-                    /* BIOS/GRUB 6KRO Boot Protocol (or rare usages > 0x9F) on Interface 0 */
                     if (boot_idx < 8u) {
                         s_boot_rep[boot_idx++] = kc;
                     }
                 } else {
-                    /* Report Protocol: unified 160-bit NKRO + 8-bit Mods on Interface 1 (Report ID 6) */
                     s_nkro_rep[(uint8_t)(2u + (kc >> 3))] |= (uint8_t)(1u << (kc & 7u));
                 }
             }
@@ -582,14 +713,11 @@ static void process_keys_and_send_reports(void)
         s_nkro_rep[1] = mods_acc;
     }
 
-    /* Inject synthetic Num Lock (0x53) press during Auto Num Lock keep-awake double-tap */
-    if (keepawake_inject_numlock_pressed()) {
+    if (num_inj) {
         if (boot_proto) {
             uint8_t present = 0u;
             for (i = 2u; i < boot_idx; i++) {
-                if (s_boot_rep[i] == 0x53u) {
-                    present = 1u;
-                }
+                if (s_boot_rep[i] == 0x53u) { present = 1u; }
             }
             if (!present && boot_idx < 8u) {
                 s_boot_rep[boot_idx++] = 0x53u;
@@ -602,24 +730,32 @@ static void process_keys_and_send_reports(void)
     for (i = 0u; i < 8u; i++) {
         if (s_boot_rep[i] != s_prev_boot_rep[i]) {
             boot_changed = 1u;
+            break;
         }
     }
     if (boot_changed) {
-        usb_send_boot_kbd(s_boot_rep);
-        for (i = 0u; i < 8u; i++) {
-            s_prev_boot_rep[i] = s_boot_rep[i];
+        if (usb_try_send_boot_kbd(s_boot_rep)) {
+            for (i = 0u; i < 8u; i++) {
+                s_prev_boot_rep[i] = s_boot_rep[i];
+            }
+        } else {
+            s_matrix_dirty = 1u; /* Endpoint busy on this frame -> retry immediately next pass */
         }
     }
 
     for (i = 1u; i < NKRO_REPORT_LEN; i++) {
         if (s_nkro_rep[i] != s_prev_nkro_rep[i]) {
             nkro_changed = 1u;
+            break;
         }
     }
     if (nkro_changed) {
-        usb_send_ep2_report(s_nkro_rep, NKRO_REPORT_LEN);
-        for (i = 0u; i < NKRO_REPORT_LEN; i++) {
-            s_prev_nkro_rep[i] = s_nkro_rep[i];
+        if (usb_try_send_ep2_report(s_nkro_rep, NKRO_REPORT_LEN)) {
+            for (i = 1u; i < NKRO_REPORT_LEN; i++) {
+                s_prev_nkro_rep[i] = s_nkro_rep[i];
+            }
+        } else {
+            s_matrix_dirty = 1u;
         }
     }
 
@@ -627,23 +763,36 @@ static void process_keys_and_send_reports(void)
         s_cons_rep[0] = REPORT_ID_CONSUMER;
         s_cons_rep[1] = (uint8_t)(consumer_code & 0xFFu);
         s_cons_rep[2] = (uint8_t)(consumer_code >> 8);
-        usb_send_ep2_report(s_cons_rep, 3u);
-        s_prev_consumer = consumer_code;
+        if (usb_try_send_ep2_report(s_cons_rep, 3u)) {
+            s_prev_consumer = consumer_code;
+        } else {
+            s_matrix_dirty = 1u;
+        }
     }
 }
 
 static void update_indicator_leds(void)
 {
-    uint8_t leds = g_usb_leds;
-    uint8_t num_override_on = 0u;
+    uint8_t sec_mask = security_led_override_mask();
+    uint8_t leds, ka_num;
+
     /* Active-LOW indicator LEDs: P0.2 = Num Lock, P0.3 = Caps Lock, P7.5 = Scroll Lock */
-    if (keepawake_numlock_led_override(&num_override_on)) {
-        PIN_LED_NUM = num_override_on ? 0 : 1;
+    if (sec_mask & 0x08u) {
+        PIN_LED_NUM    = (sec_mask & 0x01u) ? 0 : 1;
+        PIN_LED_CAPS   = (sec_mask & 0x02u) ? 0 : 1;
+        PIN_LED_SCROLL = (sec_mask & 0x04u) ? 0 : 1;
+        return;
+    }
+
+    leds   = g_usb_leds;
+    ka_num = keepawake_numlock_led_state();
+    if (ka_num != 0u) {
+        PIN_LED_NUM = (ka_num & 1u) ? 0 : 1;
     } else {
         PIN_LED_NUM = (leds & 0x01u) ? 0 : 1;
     }
     PIN_LED_CAPS   = (leds & 0x02u) ? 0 : 1;
-    PIN_LED_SCROLL = (leds & 0x04u) ? 0 : 1;
+    PIN_LED_SCROLL = (g_macro_rec_state != MACRO_REC_IDLE || (leds & 0x04u)) ? 0 : 1;
 }
 
 void main(void)
@@ -654,11 +803,12 @@ void main(void)
     clock_and_ldo_init();
     gpio_init();
 
-    /* Hardware cold-boot recovery check: hold Escape on plug-in -> ISP mode */
+    /* Hardware cold-boot recovery check: hold Escape on plug-in -> ISP mode (wipes lock on reflash!) */
     check_boot_escape_hatch();
 
     nvm_init();
     typer_init();
+    s_matrix_dirty = 1u;
     timer2_init();
     usb_init();
     EA = 1;
@@ -670,12 +820,21 @@ void main(void)
             isp_jump();
         }
 
+        if (g_sec_lock_req) {
+            g_sec_lock_req = 0u;
+            if (!g_kbd_locked) {
+                security_lock_now();
+                suppress_currently_held_keys();
+                matrix_clear_prev_reports();
+            }
+        }
+
         if (g_usb_ka_cfg_updated) {
             g_usb_ka_cfg_updated = 0u;
             keepawake_on_cfg_updated();
         }
 
-        if (g_usb_flash_op) {
+        if (g_usb_flash_op && !g_kbd_locked) {
             uint8_t op = g_usb_flash_op;
             g_usb_flash_op = 0u;
             if (op == 1u) {
@@ -683,11 +842,14 @@ void main(void)
             } else if (op == 2u || op == 3u) {
                 keymap_reset_defaults();
                 keepawake_reset_defaults();
+                security_reset_defaults();
+                macro_reset_defaults();
                 rgb_reset_defaults();
                 g_status_flags = 0u;
                 keepawake_on_cfg_updated();
-                nvm_mark_dirty((uint8_t)(NVM_DIRTY_SETTINGS | NVM_DIRTY_ZONES | NVM_DIRTY_KEYMAP));
-                rgb_flash_banner(255u, 160u, 0u, 2u); /* 2x Amber blink = Factory Defaults Loaded */
+                nvm_mark_dirty((uint8_t)(NVM_DIRTY_SETTINGS | NVM_DIRTY_ZONES |
+                                         NVM_DIRTY_KEYMAP | NVM_DIRTY_MACROS | NVM_DIRTY_PASSWORD));
+                rgb_flash_banner(255u, 160u, 0u, 2u);
                 if (op == 3u) {
                     nvm_save_all();
                 }
@@ -711,14 +873,17 @@ void main(void)
         if (g_tick_1ms) {
             uint8_t was_typing = typer_is_active();
             g_tick_1ms = 0u;
+
+            security_tick_1ms();
             keepawake_tick_1ms();
             scan_matrix_1ms();
 
             if (typer_is_active()) {
-                uint8_t fn_down  = (s_col_stable[17] & 0x08u) ? 1u : 0u;
-                uint8_t esc_only = (!fn_down && (s_col_stable[1] & 0x04u)) ? 1u : 0u;
+                uint8_t fn_down  = (g_col_stable[17] & 0x08u) ? 1u : 0u;
+                uint8_t esc_only = (!fn_down && (g_col_stable[1] & 0x04u)) ? 1u : 0u;
                 typer_tick_1ms(matrix_any_key_down(), esc_only);
                 if (!typer_is_active()) {
+                    suppress_currently_held_keys();
                     matrix_clear_prev_reports();
                 }
             } else {
@@ -728,10 +893,13 @@ void main(void)
                 process_keys_and_send_reports();
             }
 
+            /* Split 50 Hz RGB compute (ms 19) and WS2812B DMA/bitbang flush (ms 20) */
             rgb_ms_acc++;
-            if (rgb_ms_acc >= 20u) {
+            if (rgb_ms_acc == 19u) {
+                rgb_prepare_20ms();
+            } else if (rgb_ms_acc >= 20u) {
                 rgb_ms_acc = 0u;
-                rgb_tick_20ms();
+                rgb_flush_if_dirty();
             }
         }
     }

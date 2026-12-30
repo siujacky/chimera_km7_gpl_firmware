@@ -7,12 +7,12 @@ PYTHON    ?= python3
 SINOWISP  ?= $(shell if [ -x ../bin/sinowisp ]; then echo ../bin/sinowisp; else echo sinowisp; fi)
 
 BUILD_DIR := build
-FW_SRCS   := firmware/main.c firmware/usb.c firmware/rgb.c firmware/keymap.c firmware/keepawake.c firmware/nvm.c firmware/typer.c
-FW_HDRS   := firmware/sh68f903a.h firmware/protocol.h firmware/keymap.h firmware/rgb.h firmware/usb.h firmware/keepawake.h firmware/nvm.h firmware/typer.h
+FW_SRCS   := firmware/main.c firmware/usb.c firmware/rgb.c firmware/keymap.c firmware/keepawake.c firmware/nvm.c firmware/typer.c firmware/security.c firmware/macro.c
+FW_HDRS   := firmware/sh68f903a.h firmware/protocol.h firmware/keymap.h firmware/rgb.h firmware/usb.h firmware/keepawake.h firmware/nvm.h firmware/typer.h firmware/security.h firmware/macro.h
 FW_OBJS   := $(patsubst firmware/%.c,$(BUILD_DIR)/%.rel,$(FW_SRCS))
 
-SDCC_FLAGS := -mmcs51 --model-large --std-c11 --opt-code-size \
-              --code-size 26112 --xram-loc 0x0000 --xram-size 0x1000
+SDCC_FLAGS := -mmcs51 --model-small --std-c11 --opt-code-size --max-allocs-per-node 15000 \
+              --code-size 25088 --xram-loc 0x0000 --xram-size 0x1000
 
 STOCK_FW  := ../chimera_km7_firmware.bin
 STOCK_BL  := ../chimera_km7_bootloader.bin

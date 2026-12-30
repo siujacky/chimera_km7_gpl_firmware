@@ -4,7 +4,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Chimera KM7 GPLv3 Firmware v2.3 — Full WebHID Studio, Flasher &amp; User Guide</title>
+<title>Chimera KM7 GPLv3 Firmware v2.4 — True-1000 Hz WebHID Studio, Password Lock, 10 Text Macros &amp; Flasher</title>
 <style>
   :root {
     --bg: #0d1117;
@@ -99,6 +99,7 @@
   }
   .pill.saved { border-color: var(--green-hi); color: #7ee787; background: rgba(46,160,67,0.15); }
   .pill.unsaved { border-color: var(--amber); color: #f2cc60; background: rgba(210,153,34,0.16); }
+  .pill.locked { border-color: var(--danger); color: #ffa198; background: rgba(248,81,73,0.22); }
   .pill.offline { border-color: var(--muted); color: var(--muted); }
 
   .section {
@@ -202,6 +203,10 @@
   .key.cat-rgb .k-fn { color: #79f2ff; }
   .key.cat-sys { background: #2c1618; border-color: #f85149; }
   .key.cat-sys .k-fn { color: #ffa198; }
+  .key.cat-lock { background: #36131a; border-color: #ff5b69; }
+  .key.cat-lock .k-fn { color: #ffb3ba; }
+  .key.cat-macro { background: #1c2811; border-color: #9be9a8; }
+  .key.cat-macro .k-fn { color: #b7ff9e; }
   .key.fn-key { background: #004d66; border-color: var(--accent); }
   .key.dimmed { opacity: 0.28; }
 
@@ -244,7 +249,7 @@
     font-size: 0.88rem;
   }
   .field label { color: #c9d1d9; }
-  input[type="number"], input[type="text"], select {
+  input[type="number"], input[type="text"], input[type="password"], textarea, select {
     background: #0d1117;
     color: var(--text);
     border: 1px solid var(--border);
@@ -317,10 +322,10 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>Chimera KM7 Open-Source GPLv3 Firmware <code>v2.3</code> — Full WebHID Studio</h1>
+      <h1>Chimera KM7 Open-Source GPLv3 Firmware <code>v2.4</code> — True-1000 Hz WebHID Studio</h1>
       <div class="sub">
         USB <code>3402:0301</code> &bull; Sino Wealth <code>SH68F903A</code> &bull;
-        100% Live WebHID Settings, 126-Slot Keymap &amp; Firmware Flasher &bull;
+        True-1000 Hz 0-Tick Eager Debounce, Password Lock, 10 Text Macros, 126-Slot Keymap &amp; Browser Flasher &bull;
         <a href="https://github.com/siujacky/chimera_km7_gpl_firmware" target="_blank" rel="noopener">github.com/siujacky/chimera_km7_gpl_firmware</a>
       </div>
     </div>
@@ -343,16 +348,17 @@
       <label style="font-size:0.8rem; color:var(--muted); display:inline-flex; align-items:center; gap:4px;">
         <input type="checkbox" id="autoPoll" checked> Live Poll
       </label>
+      <span id="lockPill" class="pill offline">Lock: --</span>
       <span id="timerPill" class="pill offline">Timers: --</span>
       <span id="eepromPill" class="pill offline">EEPROM: Press Fn+S to Save</span>
-      <span id="fwPill" class="pill offline">FW v2.3</span>
+      <span id="fwPill" class="pill offline">FW v2.4</span>
     </div>
   </div>
 
   <div id="webhidHint" class="notice" style="margin-bottom:18px;">
-    <strong>Zero-Install Deployment &amp; Configuration:</strong>
+    <strong>Zero-Install Deployment &amp; Configuration (<code>v2.4</code> True-1000 Hz Eager Edition):</strong>
     Just open this single HTML file in <strong>Google Chrome, Microsoft Edge, Brave, or Opera</strong> (works directly from GitHub Pages HTTPS, a downloaded Release <code>.html</code> file via <code>file://</code>, or <code>make web</code>)!
-    The verified 28 KiB <strong>GPLv3 v2.3 firmware binary is embedded directly inside this page</strong> — click <strong>Connect Keyboard (WebHID)</strong> to configure all live settings, or click <strong>1-Click Flash Built-In GPLv3 v2.3</strong> below to deploy with zero software installed.
+    The verified 28 KiB <strong>GPLv3 v2.4 firmware binary is embedded directly inside this page</strong> — click <strong>Connect Keyboard (WebHID)</strong> to configure all live settings, Password Lock &amp; 10 Text Macros, or click <strong>1-Click Flash Built-In GPLv3 v2.4</strong> below to deploy with zero software installed.
   </div>
 
   <!-- Interactive 24-Zone LED Bar & 104-Key Keyboard Explorer -->
@@ -374,6 +380,8 @@
 
     <div class="kb-filters" id="kbFilters">
       <button class="kb-filter active" onclick="setFilter('all', this)">All Fn Shortcuts</button>
+      <button class="kb-filter" onclick="setFilter('lock', this)">Password Lock (Fn+Del / Fn+= / Fn+-)</button>
+      <button class="kb-filter" onclick="setFilter('macro', this)">10 Text Macros (Fn+Tab)</button>
       <button class="kb-filter" onclick="setFilter('eeprom', this)">EEPROM Save / Reload (Fn+S / Fn+R)</button>
       <button class="kb-filter" onclick="setFilter('typer', this)">Type Config / Guide (Fn+P / Fn+H)</button>
       <button class="kb-filter" onclick="setFilter('mouse', this)">Mouse Keep-Awake (Fn+M / Range)</button>
@@ -512,11 +520,79 @@
     </div>
   </div>
 
+  <!-- v2.4 Keyboard Password Lock & 10-Slot Fn+Key Text Macro Studio -->
+  <div class="grid-3">
+    <!-- Card 4: Keyboard Password Lock -->
+    <div class="card">
+      <h3>4. Keyboard Password Lock &amp; Esc Wipe Recovery</h3>
+      <div style="font-size:0.82rem; color:var(--muted);" id="secSummaryLbl">
+        Status: <strong>UNLOCKED</strong> &bull; Password: <strong>NONE</strong> &bull; Trigger: <code>Fn+Del</code>
+      </div>
+      <div class="field">
+        <label>Custom Lock Key (<kbd>Fn+-</kbd>):</label>
+        <div style="display:flex; gap:5px; align-items:center;">
+          <input type="number" id="secLockSlot" min="-1" max="125" value="-1" style="width:68px" title="-1 = Built-In Fn+Delete only, 0..125 = Matrix Slot" oninput="syncCommands()">
+          <button onclick="useClickedSlotForLock()" title="Copy currently selected key slot from visual keyboard">Use Clicked Key</button>
+          <button onclick="document.getElementById('secLockSlot').value=-1; syncCommands()">None</button>
+        </div>
+      </div>
+      <div class="field">
+        <label><input type="checkbox" id="secUseFn" onchange="syncCommands()"> Require <kbd>Fn + Key</kbd> (uncheck for 1-press Lock Key)</label>
+      </div>
+      <div class="field">
+        <label>Unlock Password (<kbd>Fn+=</kbd>, 1..16 keys):</label>
+        <input type="password" id="secPwd" maxlength="16" placeholder="e.g. 1234 or secret" style="width:155px" oninput="syncCommands()">
+      </div>
+      <div class="card-actions">
+        <button class="primary" onclick="applySecurity(false)">Apply Lock Setup (RAM)</button>
+        <button class="save-btn" onclick="applySecurity(true)">Apply &amp; Save EEPROM</button>
+        <button class="danger-btn" onclick="lockKeyboardNow()">Lock Keyboard Now (<kbd>Fn+Del</kbd>)</button>
+      </div>
+      <div style="font-size:0.79rem; color:var(--muted); border-top:1px solid var(--border); padding-top:6px;">
+        <strong>While Locked:</strong> All 3 physical LEDs (<code>Num</code>, <code>Caps</code>, <code>Scroll</code>) flash continuously and all host typing is blocked. Type your password + <kbd>Enter</kbd>: <strong>All RGB Green</strong> = Unlocked; <strong>All RGB Red</strong> = Wrong password.<br>
+        <strong>Forgot Password Recovery:</strong> Unplug USB, hold <kbd>Esc</kbd> while plugging USB back in to enter <code>0603:1020</code> ISP mode, and click <strong>1-Click Flash Built-In GPLv3 v2.4</strong> below to wipe &amp; unlock.
+      </div>
+    </div>
+
+    <!-- Card 5: 10-Slot Fn + Key Text Macro Studio -->
+    <div class="card" style="grid-column: span 2;">
+      <h3>5. 10-Slot <kbd>Fn + Key</kbd> Text Macro Studio (Up to 96 Chars Each)</h3>
+      <div style="font-size:0.82rem; color:var(--muted);">
+        Onboard recording: press <kbd>Fn + Tab</kbd> &rarr; press target <code>&lt;Key&gt;</code> &rarr; type up to 96 chars (<kbd>Backspace</kbd> edits, <kbd>Esc</kbd> cancels) &rarr; press <kbd>Fn + Tab</kbd> to save (0 chars clears slot), then <kbd>Fn + S</kbd> to persist to Flash EEPROM. Or edit all 10 slots right here over WebHID!
+      </div>
+      <div class="field" style="flex-wrap:wrap; gap:8px;">
+        <div>
+          <label>Macro Slot:</label>
+          <select id="macIdx" onchange="selectMacroSlotUI()"></select>
+        </div>
+        <div>
+          <label>Trigger (<kbd>Fn + Key</kbd>):</label>
+          <select id="macKey" onchange="syncCommands()"></select>
+        </div>
+        <span id="macLenLbl" style="font-family:var(--mono); font-size:0.82rem; color:var(--accent);">0 / 96 chars</span>
+        <button onclick="loadAllMacrosFromDevice()">Load All 10 Macros from Keyboard</button>
+      </div>
+      <textarea id="macText" rows="2" maxlength="96" placeholder="Type text to send when Fn + Key is pressed (supports Enter multi-line &amp; Tab)..." style="width:100%; resize:vertical;" oninput="updateMacroLenLbl(); syncCommands()"></textarea>
+      <div class="card-actions">
+        <button class="primary" onclick="writeMacroSlot(false)">Write Slot to RAM</button>
+        <button class="save-btn" onclick="writeMacroSlot(true)">Write &amp; Save EEPROM (<kbd>Fn+S</kbd>)</button>
+        <button onclick="playMacroSlot()">Test Type Macro Now</button>
+        <button class="warn-btn" onclick="clearMacroSlot(false)">Clear Slot</button>
+      </div>
+      <div style="max-height:135px; overflow-y:auto; border:1px solid var(--border); border-radius:7px; background:#090c10;">
+        <table style="font-size:0.79rem;">
+          <thead><tr><th>Slot</th><th>Shortcut</th><th>Length</th><th>Stored Text Preview (Click Row to Edit)</th></tr></thead>
+          <tbody id="macTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
   <!-- Live 126-Slot Keymap Table & Firmware Flasher / Backup Studio -->
   <div class="grid-3">
     <!-- Full 126-Slot Live Keymap Inspector -->
     <div class="card">
-      <h3>4. Live 126-Slot Matrix Keymap Inspector (WebHID)</h3>
+      <h3>6. Live 126-Slot Matrix Keymap Inspector (WebHID)</h3>
       <div style="font-size:0.83rem; color:var(--muted);">
         Reads all 126 physical matrix slots (<code>21 cols &times; 6 rows</code>) directly from keyboard RAM/EEPROM over WebHID. Click any row to load it into the Remap box!
       </div>
@@ -536,7 +612,7 @@
 
     <!-- Firmware Flasher & Backup Studio -->
     <div class="card" style="grid-column: span 2;">
-      <h3>5. Firmware Flasher &amp; Backup Studio (Pure Browser WebHID ISP + Linux Bridge)</h3>
+      <h3>7. Firmware Flasher &amp; Backup Studio (Pure Browser WebHID ISP + Linux Bridge)</h3>
       <div style="font-size:0.83rem; color:var(--muted);" id="ispModeBanner">
         Checking ISP flashing transport...
         On <strong>Windows &amp; macOS</strong>, pure browser <strong>WebHID</strong> flashes the Sino Wealth <code>0603:1020</code> ISP bootloader directly (even from GitHub Pages HTTPS!).
@@ -548,7 +624,7 @@
           <input type="file" id="fwFile" accept=".bin,.hex,.ihx" style="font-size:0.82rem;">
         </div>
         <div class="card-actions">
-          <button class="save-btn" onclick="flashBuiltInFirmware()">1-Click Flash Built-In GPLv3 v2.3</button>
+          <button class="save-btn" onclick="flashBuiltInFirmware()">1-Click Flash Built-In GPLv3 v2.4</button>
           <button class="primary" onclick="flashSelectedFile()">Flash Selected .bin / .hex</button>
           <button onclick="downloadBuiltInFirmware()">Download Built-In .bin</button>
           <button onclick="backupFirmware()">Backup Current Firmware (.bin)</button>
@@ -584,8 +660,14 @@
         <tr><th>Category</th><th>Keyboard Shortcut</th><th>Function &amp; Visual Feedback</th></tr>
       </thead>
       <tbody>
-        <tr><td><strong>EEPROM Save / Reload</strong></td><td><kbd>Fn + S</kbd></td><td><strong>Explicit Save Setting Key:</strong> Saves all current RGB, 24 custom zones, Mouse Keep-Awake, NumLock Keep-Awake, Win-Lock, WASD-Swap, and Keymap to SH68F903A EEPROM (blinks <strong>Green &times;2</strong>). Nothing writes to EEPROM unless you press <kbd>Fn + S</kbd>!</td></tr>
+        <tr><td><strong>EEPROM Save / Reload</strong></td><td><kbd>Fn + S</kbd></td><td><strong>Explicit Save Setting Key:</strong> Saves all current RGB, 24 custom zones, Password &amp; Lock Key, 10 Text Macros, Mouse/NumLock Keep-Awake, Win-Lock, WASD-Swap, and Keymap to SH68F903A EEPROM (blinks <strong>Green &times;2</strong>).</td></tr>
         <tr><td></td><td><kbd>Fn + R</kbd></td><td><strong>Reload Saved EEPROM:</strong> Discards unsaved RAM experiments and reloads your last saved EEPROM profile (blinks <strong>Cyan &times;2</strong>).</td></tr>
+        <tr><td><strong>Keyboard Password Lock</strong></td><td><kbd>Fn + Delete</kbd> or <em>Custom Lock Key</em></td><td><strong>Lock Keyboard Immediately:</strong> Persists lock across USB unplug and flashes all <strong>3 physical LEDs (Num/Caps/Scroll)</strong> continuously while blocking all output. Type your password + <kbd>Enter</kbd> (<kbd>Backspace</kbd> edits, <kbd>Esc</kbd> clears): <strong>All RGB Green</strong> = Unlocked; <strong>All RGB Red</strong> = Wrong password!</td></tr>
+        <tr><td></td><td><kbd>Fn + =</kbd></td><td><strong>Record Unlock Password Onboard:</strong> RGB flashes Purple &amp; 3 LEDs chase &rarr; type <code>1..16</code> keys &rarr; press <kbd>Enter</kbd> to confirm (<strong>Green &times;2</strong>; empty + <kbd>Enter</kbd> clears password; <kbd>Esc</kbd> cancels). Press <kbd>Fn + S</kbd> to save.</td></tr>
+        <tr><td></td><td><kbd>Fn + -</kbd></td><td><strong>Assign Custom Lock Key Onboard:</strong> RGB flashes Cyan &rarr; press any key for 1-press Lock (or <kbd>Fn + Key</kbd> for Fn-chord Lock; <kbd>Esc</kbd> resets to <kbd>Fn + Delete</kbd> only). Press <kbd>Fn + S</kbd> to save.</td></tr>
+        <tr><td></td><td>Hold <kbd>Esc</kbd> while plugging in USB</td><td><strong>Hardware ISP Wipe &amp; Password Recovery:</strong> Enters <code>0603:1020</code> ISP Bootloader <em>before</em> lock loads so reflashing firmware wipes any forgotten password &amp; unlocks cleanly!</td></tr>
+        <tr><td><strong>10-Slot Text Macros</strong></td><td><kbd>Fn + Tab</kbd></td><td><strong>Record / Clear Onboard Text Macro (10 Slots &times; 96 Chars):</strong> Press <kbd>Fn + Tab</kbd> (Gold flash) &rarr; press target <code>&lt;Key&gt;</code> (Cyan flash) &rarr; type up to 96 characters (<kbd>Shift</kbd>, <kbd>Enter</kbd>, <kbd>Tab</kbd>, <kbd>Space</kbd>, <kbd>Backspace</kbd>; <kbd>Esc</kbd> cancels) &rarr; press <kbd>Fn + Tab</kbd> again to finish (<strong>Green &times;2</strong>; 0 chars clears/unbinds that key). Press <kbd>Fn + S</kbd> to persist!</td></tr>
+        <tr><td></td><td><kbd>Fn + &lt;Assigned Key&gt;</kbd></td><td><strong>Send Recorded Text Macro:</strong> Streams the recorded text macro at high speed with automatic host Caps-Lock compensation (<kbd>Esc</kbd> cancels mid-stream).</td></tr>
         <tr><td><strong>Type-Out Text Reports</strong></td><td><kbd>Fn + P</kbd> or <kbd>Fn + PrtSc</kbd></td><td><strong>Type Live Configuration:</strong> Types all current settings &amp; EEPROM save state directly as plain text into any open editor/terminal (<kbd>Esc</kbd> cancels).</td></tr>
         <tr><td></td><td><kbd>Fn + H</kbd> or <kbd>Fn + G</kbd></td><td><strong>Type Quick Guide:</strong> Types this full shortcut cheat-sheet &amp; GitHub repo URL directly as plain text into any open editor (<kbd>Esc</kbd> cancels).</td></tr>
         <tr><td><strong>Mouse Keep-Awake</strong></td><td><kbd>Fn + M</kbd></td><td>Toggle <strong>Auto Mouse Move</strong> ON / OFF (runs square demo on enable; flashes Red on disable).</td></tr>
@@ -672,7 +754,8 @@ const KB_ROWS = [
     {l:"5",s:85,w:1,c:"rgb",fn:"Custom",d:"Fn + 5: Switch RGB to 24-Zone Custom Palette mode."},
     {l:"6",s:91,w:1},{l:"7",s:47,w:1},{l:"8",s:53,w:1},{l:"9",s:59,w:1},
     {l:"0",s:77,w:1,c:"rgb",fn:"RGB Off",d:"Fn + 0: Turn RGB lighting Off."},
-    {l:"-",s:49,w:1},{l:"=",s:55,w:1},
+    {l:"-",s:49,w:1,c:"lock",fn:"LockKey",d:"Fn + -: Assign Custom Keyboard Lock Key onboard (press desired single key or Fn+Key; Esc clears custom lock key)."},
+    {l:"=",s:55,w:1,c:"lock",fn:"SetPwd",d:"Fn + =: Record Keyboard Unlock Password onboard (type 1..16 keys + Enter to confirm; Green x2)."},
     {l:"Backspace",s:61,w:2,c:"sys",fn:"+Esc ISP",d:"Fn + Backspace + Esc: Jump cleanly into USB HID ISP Bootloader (0603:1020) for firmware flashing."},
     {gap:14},
     {l:"Ins",s:122,w:1,c:"rgb",fn:"Color+",d:"Fn + Insert: Cycle Static / Breathe preset color."},
@@ -681,7 +764,7 @@ const KB_ROWS = [
     {l:"NumLk",s:80,w:1},{l:"KP /",s:86,w:1},{l:"KP *",s:92,w:1},{l:"KP -",s:98,w:1}
   ],
   [
-    {l:"Tab",s:42,w:1.5},{l:"Q",s:72,w:1},
+    {l:"Tab",s:42,w:1.5,c:"macro",fn:"RecMac",d:"Fn + Tab: Start/Stop Onboard Text Macro Recording (10 slots x 96 chars: press Fn+Tab -> target Key -> type text -> Fn+Tab!)."},{l:"Q",s:72,w:1},
     {l:"W",s:60,w:1,c:"sys",fn:"WASD",d:"Fn + W: Toggle WASD <-> Arrow Keys swap (press Fn+S to save to EEPROM)."},
     {l:"E",s:66,w:1},
     {l:"R",s:90,w:1,c:"eeprom",fn:"RELOAD",d:"Fn + R: Reload last saved settings & keymap from EEPROM (discards unsaved RAM tweaks; flashes Cyan x2)."},
@@ -693,7 +776,7 @@ const KB_ROWS = [
     {l:"]",s:58,w:1,c:"mouse",fn:"M-Sec+",d:"Fn + ]: Increase Auto Mouse Move interval (5 -> 10 -> 30 -> 60 -> 120 -> 300 s)."},
     {l:"\\",s:76,w:1.5},
     {gap:14},
-    {l:"Del",s:65,w:1},{l:"End",s:46,w:1},{l:"PgDn",s:79,w:1,c:"rgb",fn:"Bri-",d:"Fn + Page Down: Decrease RGB Brightness (0..4)."},
+    {l:"Del",s:65,w:1,c:"lock",fn:"LOCK!",d:"Fn + Delete: Lock Keyboard immediately (3 LEDs flash continuously until Password + Enter is typed; Green=Unlock, Red=Wrong)!"},{l:"End",s:46,w:1},{l:"PgDn",s:79,w:1,c:"rgb",fn:"Bri-",d:"Fn + Page Down: Decrease RGB Brightness (0..4)."},
     {gap:14},
     {l:"KP 7",s:81,w:1},{l:"KP 8",s:87,w:1},{l:"KP 9",s:93,w:1},{l:"KP +",s:99,w:1}
   ],
@@ -756,6 +839,72 @@ let selectedZone = 0;
 let activeFilter = "all";
 let activeCmdTab = "fn";
 let zoneColors = Array.from({length: 24}, (_, i) => hslToHex((i * 15) % 360, 100, 50));
+let macroCache = Array.from({length: 10}, () => ({ trigger_kc: 0, text: "" }));
+
+function asciiCharToBaseKc(ch) {
+  const c = ch.charCodeAt(0);
+  if (c >= 97 && c <= 122) return 0x04 + (c - 97);
+  if (c >= 65 && c <= 90)  return 0x04 + (c - 65);
+  if (c >= 49 && c <= 57)  return 0x1E + (c - 49);
+  if (ch === "0") return 0x27;
+  const map = {
+    " ":0x2C, "-":0x2D, "_":0x2D, "=":0x2E, "+":0x2E, "[":0x2F, "{":0x2F,
+    "]":0x30, "}":0x30, "\\":0x31, "|":0x31, ";":0x33, ":":0x33, "'":0x34,
+    "\"":0x34, "`":0x35, "~":0x35, ",":0x36, "<":0x36, ".":0x37, ">":0x37,
+    "/":0x38, "?":0x38, "!":0x1E, "@":0x1F, "#":0x20, "$":0x21, "%":0x22,
+    "^":0x23, "&":0x24, "*":0x25, "(":0x26, ")":0x27
+  };
+  return map[ch] || 0;
+}
+
+function updateMacroLenLbl() {
+  const t = document.getElementById("macText").value || "";
+  document.getElementById("macLenLbl").textContent = `${t.length} / 96 chars`;
+}
+
+function renderMacroTable() {
+  const tb = document.getElementById("macTableBody");
+  if (!tb) return;
+  tb.innerHTML = "";
+  const curIdx = parseInt(document.getElementById("macIdx").value) || 0;
+  for (let i = 0; i < 10; i++) {
+    const m = macroCache[i];
+    const tr = document.createElement("tr");
+    tr.style.cursor = "pointer";
+    if (i === curIdx) tr.style.background = "rgba(0,229,255,0.08)";
+    const kname = m.trigger_kc ? labelForKey(0, m.trigger_kc) : "(unbound)";
+    const disp = m.text ? m.text.replace(/\n/g, "\\n").replace(/\t/g, "\\t") : "—";
+    tr.innerHTML = `<td><strong>#${i + 1}</strong></td><td>${m.trigger_kc ? `<kbd>Fn + ${kname}</kbd>` : `<span style="color:var(--muted)">(empty)</span>`}</td><td><code>${m.text.length} B</code></td><td style="font-family:var(--mono); max-width:420px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${disp.replace(/</g,"&lt;")}</td>`;
+    tr.onclick = () => {
+      document.getElementById("macIdx").value = String(i);
+      selectMacroSlotUI();
+    };
+    tb.appendChild(tr);
+  }
+}
+
+function selectMacroSlotUI() {
+  const idx = parseInt(document.getElementById("macIdx").value) || 0;
+  const m = macroCache[idx] || { trigger_kc: 0, text: "" };
+  if (m.trigger_kc) {
+    const kname = labelForKey(0, m.trigger_kc);
+    if (Array.from(document.getElementById("macKey").options).some(o => o.value === kname)) {
+      document.getElementById("macKey").value = kname;
+    }
+  }
+  document.getElementById("macText").value = m.text || "";
+  updateMacroLenLbl();
+  renderMacroTable();
+  syncCommands();
+}
+
+function useClickedSlotForLock() {
+  const s = parseInt(document.getElementById("kmSlot").value);
+  if (!isNaN(s) && s >= 0 && s < 126 && s !== 105) {
+    document.getElementById("secLockSlot").value = s;
+    syncCommands();
+  }
+}
 
 function hslToHex(h, s, l) {
   s /= 100; l /= 100;
@@ -886,24 +1035,31 @@ function syncCommands() {
 
   const slot = document.getElementById("kmSlot").value;
   const target = document.getElementById("kmTarget").value;
+  const macIdx = (parseInt(document.getElementById("macIdx").value) || 0) + 1;
+  const macKey = document.getElementById("macKey").value || "Q";
+  const macTxt = (document.getElementById("macText").value || "hello world\\n").replace(/\n/g, "\\n");
+  const lockSlot = parseInt(document.getElementById("secLockSlot").value);
+  const lockKeyArg = (!isNaN(lockSlot) && lockSlot >= 0) ? String(lockSlot) : "NONE";
+  const lockFnArg = document.getElementById("secUseFn").checked ? "on" : "off";
 
   let out = "";
   if (activeCmdTab === "fn") {
     const modeKey = modeIdx === 0 ? "Fn + 0" : `Fn + ${modeIdx}`;
     out = [
       `1. RGB Lighting   : Press ${modeKey} (${modeStr}), adjust Brightness with Fn+PgUp/PgDn (${br}/4) & Speed with Fn+Left/Right (${spd}/4).`,
-      `2. Mouse KeepAwake: Press Fn+M (${mEn.toUpperCase()}), Fn+B for Boot Demo (${mBoot.toUpperCase()}), Fn+Up/Down for ~${mStep}px range, Fn+[ / ] for ~${mInt}s interval, Fn+, / . to Z${mZone}.`,
-      `3. Auto NumLock   : Press Fn+N (${nEn.toUpperCase()}), Fn+; / ' for ~${nInt}s interval, Fn+K / L to Z${nZone}, Fn+T to test 3x flash.`,
-      `4. Verify & SAVE  : Open any text editor and press Fn+P to type out your live config, then press Fn+S to SAVE to EEPROM (LEDs blink Green x2)!`
+      `2. Password Lock  : Press Fn+= -> type password + Enter (Green x2). Optional: Fn+- -> press desired Lock Key. Press Fn+Del (or Lock Key) to lock (3 LEDs flash)!`,
+      `3. 10 Text Macros : Press Fn+Tab -> press ${macKey} -> type text -> press Fn+Tab to finish! Press Fn+${macKey} anytime to send text.`,
+      `4. Keep-Awake     : Fn+M (Mouse ${mEn.toUpperCase()}, ~${mStep}px, ~${mInt}s), Fn+N (NumLock ${nEn.toUpperCase()}, ~${nInt}s).`,
+      `5. Verify & SAVE  : Press Fn+P to type out live v2.4 config, then press Fn+S to SAVE everything to EEPROM (Green x2)!`
     ].join("\n");
   } else if (activeCmdTab === "linux") {
     out = [
       `cd /home/jackysiu/Work/chimera_km7/gpl`,
       `./build/chimera-km7-ctl rgb mode ${modeStr} --brightness ${br} --speed ${spd} --color ${col1}`,
       `./build/chimera-km7-ctl keepawake set --mouse ${mEn} --boot-demo ${mBoot} --mouse-interval ${mInt} --mouse-step ${mStep} --mouse-zone ${mZone} --mouse-color ${mCol} --numlock ${nEn} --numlock-interval ${nInt} --numlock-zone ${nZone} --numlock-color ${nCol}`,
-      `# Optional key remap (Slot ${slot} -> ${target}):`,
-      `# ./build/chimera-km7-ctl keymap set ${slot} ${target}`,
-      `# Explicitly persist everything to SH68F903A EEPROM (same as pressing Fn + S):`,
+      `./build/chimera-km7-ctl lock set --key ${lockKeyArg} --fn ${lockFnArg} --password "YOUR_PASSWORD"`,
+      `./build/chimera-km7-ctl macro set ${macIdx} --key ${macKey} --text "${macTxt.replace(/"/g, '\\"')}"`,
+      `# Optional key remap (Slot ${slot} -> ${target}): ./build/chimera-km7-ctl keymap set ${slot} ${target}`,
       `./build/chimera-km7-ctl save`
     ].join("\n");
   } else {
@@ -911,8 +1067,10 @@ function syncCommands() {
       `# Launch graphical UI (Windows or Linux):`,
       `python3 gui/chimera_km7_ui.py          # Windows: py gui\\chimera_km7_ui.py`,
       ``,
-      `# Or configure & explicitly save to EEPROM from Windows / Linux CLI:`,
-      `python3 gui/chimera_km7_ui.py --cli set --rgb-mode ${modeStr} --brightness ${br} --speed ${spd} --rgb-color ${col1} --mouse ${mEn} --boot-demo ${mBoot} --mouse-interval ${mInt} --mouse-step ${mStep} --mouse-zone ${mZone} --mouse-color ${mCol} --numlock ${nEn} --numlock-interval ${nInt} --numlock-zone ${nZone} --numlock-color ${nCol} --save`
+      `# Configure RGB + Keep-Awake, Lock & Text Macro from Windows / Linux Python CLI:`,
+      `python3 gui/chimera_km7_ui.py --cli set --rgb-mode ${modeStr} --brightness ${br} --speed ${spd} --rgb-color ${col1} --mouse ${mEn} --boot-demo ${mBoot} --mouse-interval ${mInt} --mouse-step ${mStep} --mouse-zone ${mZone} --mouse-color ${mCol} --numlock ${nEn} --numlock-interval ${nInt} --numlock-zone ${nZone} --numlock-color ${nCol}`,
+      `python3 gui/chimera_km7_ui.py --cli lock-set --lock-key ${lockKeyArg} --lock-fn ${lockFnArg} --password "YOUR_PASSWORD"`,
+      `python3 gui/chimera_km7_ui.py --cli macro-set --macro-slot ${macIdx} --macro-key ${macKey} --macro-text "${macTxt.replace(/"/g, '\\"')}" --save`
     ].join("\n");
   }
   document.getElementById("cmdBox").textContent = out;
@@ -973,8 +1131,28 @@ async function refreshFromDevice(lightOnly = false) {
     const dirty = info[20];
 
     document.getElementById("connText").textContent = `Connected via WebHID: ${hidDev.productName} (3402:0301)`;
-    document.getElementById("fwPill").textContent = `GPLv3 v${ver}`;
+    document.getElementById("fwPill").textContent = `GPLv3 v${ver} (1000Hz)`;
     document.getElementById("fwPill").className = "pill saved";
+
+    const isLocked = !!(flags13 & 0x40);
+    const lp = document.getElementById("lockPill");
+    if (isLocked) {
+      lp.textContent = "LOCKED (3 LEDs Flashing)";
+      lp.className = "pill locked";
+    } else {
+      lp.textContent = info[23] ? `UNLOCKED (Pwd: ${info[23]}k)` : "UNLOCKED";
+      lp.className = "pill saved";
+    }
+    const lSlot = info[22];
+    const lUseFn = !!info[25];
+    const trigTxt = (lSlot === 0xFF || lSlot === undefined) ? "Fn+Del" : `${lUseFn ? "Fn+" : ""}Slot ${lSlot}`;
+    document.getElementById("secSummaryLbl").innerHTML =
+      `Status: <strong style="color:${isLocked ? "var(--danger)" : "var(--green-hi)"}">${isLocked ? "LOCKED (Type Password + Enter on Keyboard!)" : "UNLOCKED"}</strong> &bull; ` +
+      `Password: <strong>${info[23] ? `SET (${info[23]} keys)` : "NONE"}</strong> &bull; Trigger: <code>${trigTxt}</code> &bull; Macros: <strong>${info[24] || 0}/10</strong>`;
+    if (!lightOnly && lSlot !== undefined) {
+      document.getElementById("secLockSlot").value = (lSlot === 0xFF) ? -1 : lSlot;
+      document.getElementById("secUseFn").checked = lUseFn;
+    }
 
     const ep = document.getElementById("eepromPill");
     if (dirty) {
@@ -1058,7 +1236,10 @@ async function applyRGB(save) {
   p[3] = parseInt(document.getElementById("rgbSpd").value) || 0;
   p[4] = r; p[5] = g; p[6] = b;
   p[8] = save ? 1 : 0;
-  if (await sendFeat08(p)) await refreshFromDevice();
+  if (await sendFeat08(p)) {
+    if (save) await sleep(50);
+    await refreshFromDevice();
+  }
 }
 
 async function applyKeepAwake(save) {
@@ -1084,7 +1265,10 @@ async function applyKeepAwake(save) {
   p[12] = nr; p[13] = ng; p[14] = nb;
   p[15] = save ? 1 : 0;
   p[20] = (mstep >> 8) & 0xFF;
-  if (await sendFeat08(p)) await refreshFromDevice();
+  if (await sendFeat08(p)) {
+    if (save) await sleep(50);
+    await refreshFromDevice();
+  }
 }
 
 async function paintSelectedZone(hex) {
@@ -1142,13 +1326,143 @@ async function applyLocks(save) {
   p[3] = document.getElementById("chkMute").checked ? 1 : 0;
   p[4] = selectedZone;
   p[5] = save ? 1 : 0;
-  if (await sendFeat08(p)) await refreshFromDevice();
+  if (await sendFeat08(p)) {
+    if (save) await sleep(50);
+    await refreshFromDevice();
+  }
 }
 
 async function resetDefaults(save) {
   const p = new Uint8Array(32);
   p[0] = 0xB2; p[1] = 2; p[2] = save ? 1 : 0;
-  if (await sendFeat08(p)) await refreshFromDevice();
+  if (await sendFeat08(p)) {
+    await sleep(save ? 50 : 20);
+    await refreshFromDevice();
+  }
+}
+
+async function applySecurity(save) {
+  if (!hidDev) { alert("Connect Keyboard via WebHID first!"); return; }
+  const pwdStr = document.getElementById("secPwd").value;
+  const rawSlot = parseInt(document.getElementById("secLockSlot").value);
+  const lockSlot = (!isNaN(rawSlot) && rawSlot >= 0 && rawSlot < 126 && rawSlot !== 105) ? rawSlot : 0xFF;
+  const useFn = document.getElementById("secUseFn").checked ? 1 : 0;
+
+  if (pwdStr.length > 0) {
+    const kcs = [];
+    for (const ch of pwdStr) {
+      const kc = asciiCharToBaseKc(ch);
+      if (!kc) { alert(`Unsupported password character '${ch}'. Use standard letters, digits, or punctuation.`); return; }
+      kcs.push(kc);
+    }
+    if (kcs.length > 16) { alert("Password max length is 16 keys."); return; }
+    const pPwd = new Uint8Array(32);
+    pPwd[0] = 0xD0; pPwd[1] = 2; pPwd[2] = kcs.length; pPwd[3] = 0;
+    for (let i = 0; i < kcs.length; i++) pPwd[4 + i] = kcs[i];
+    await sendFeat08(pPwd);
+    document.getElementById("secPwd").value = "";
+  }
+
+  const pTrig = new Uint8Array(32);
+  pTrig[0] = 0xD0; pTrig[1] = 1; pTrig[2] = lockSlot; pTrig[3] = useFn; pTrig[4] = save ? 1 : 0;
+  if (await sendFeat08(pTrig)) {
+    if (save) await sleep(50);
+    await refreshFromDevice();
+  }
+}
+
+async function lockKeyboardNow() {
+  const p = new Uint8Array(32);
+  p[0] = 0xD0; p[1] = 3;
+  if (await sendFeat08(p)) {
+    await sleep(120);
+    await refreshFromDevice();
+  }
+}
+
+async function loadAllMacrosFromDevice() {
+  if (!hidDev) { alert("Connect Keyboard via WebHID first!"); return; }
+  while (hidBusy) await sleep(30);
+  hidBusy = true;
+  try {
+    const q = new Uint8Array(32);
+    q[0] = 0xD1;
+    await hidDev.sendFeatureReport(0x08, q);
+    const sec = await recvFeat08();
+    if (sec[1] !== 0xD1) return;
+    if (sec[2]) { alert("Keyboard is currently LOCKED — unlock on keyboard before reading macro text."); return; }
+
+    for (let idx = 0; idx < 10; idx++) {
+      const tk = sec[8 + idx];
+      const tot = sec[18 + idx];
+      if (!tk || !tot) {
+        macroCache[idx] = { trigger_kc: 0, text: "" };
+        continue;
+      }
+      const bytes = [];
+      for (let off = 0; off < tot; off += 24) {
+        const mq = new Uint8Array(32);
+        mq[0] = 0xD2; mq[1] = idx; mq[2] = off;
+        await hidDev.sendFeatureReport(0x08, mq);
+        const mr = await recvFeat08();
+        if (mr[1] !== 0xD2) break;
+        for (let k = 0; k < mr[6]; k++) bytes.push(mr[7 + k]);
+      }
+      macroCache[idx] = { trigger_kc: tk, text: new TextDecoder().decode(new Uint8Array(bytes.slice(0, tot))) };
+    }
+    selectMacroSlotUI();
+  } finally {
+    hidBusy = false;
+  }
+}
+
+async function writeMacroSlot(save) {
+  if (!hidDev) { alert("Connect Keyboard via WebHID first!"); return; }
+  const idx = parseInt(document.getElementById("macIdx").value) || 0;
+  const kname = document.getElementById("macKey").value;
+  const found = KEY_OPTIONS.find(k => k[0] === kname);
+  if (!found || !found[2]) { alert("Pick a non-modifier trigger key."); return; }
+  const tk = found[2];
+  const raw = new TextEncoder().encode(document.getElementById("macText").value || "").slice(0, 96);
+  if (!raw.length) {
+    await clearMacroSlot(save);
+    return;
+  }
+  for (let off = 0; off < raw.length; off += 24) {
+    const chunk = raw.slice(off, off + 24);
+    const isLast = (off + chunk.length >= raw.length);
+    const p = new Uint8Array(32);
+    p[0] = 0xD3; p[1] = idx; p[2] = off; p[3] = tk; p[4] = raw.length; p[5] = chunk.length;
+    p.set(chunk, 6);
+    p[30] = (isLast && save) ? 1 : 0;
+    await sendFeat08(p);
+  }
+  if (save) await sleep(50);
+  macroCache[idx] = { trigger_kc: tk, text: new TextDecoder().decode(raw) };
+  renderMacroTable();
+  await refreshFromDevice();
+}
+
+async function clearMacroSlot(save) {
+  const idx = parseInt(document.getElementById("macIdx").value) || 0;
+  macroCache[idx] = { trigger_kc: 0, text: "" };
+  document.getElementById("macText").value = "";
+  updateMacroLenLbl();
+  renderMacroTable();
+  if (!hidDev) return;
+  const p = new Uint8Array(32);
+  p[0] = 0xD3; p[1] = idx; p[30] = save ? 1 : 0;
+  if (await sendFeat08(p)) {
+    if (save) await sleep(50);
+    await refreshFromDevice();
+  }
+}
+
+async function playMacroSlot() {
+  const idx = parseInt(document.getElementById("macIdx").value) || 0;
+  const p = new Uint8Array(32);
+  p[0] = 0xD4; p[1] = idx;
+  await sendFeat08(p);
 }
 
 function labelForKey(mod, code) {
@@ -1397,336 +1711,336 @@ async function flashViaWebHIDOrBridge(fw28k) {
 }
 
 /* __BEGIN_EMBEDDED_FW__ */
-const EMBEDDED_FW_VER = "2.3";
-const EMBEDDED_FW_SHA256 = "5bcecb7062cba71a65b8ad5b05034026f7262abb68e73849a947e15639bbf43f";
+const EMBEDDED_FW_VER = "2.4";
+const EMBEDDED_FW_SHA256 = "b78b292545d9a569bf97518cf4da5452719b709cb740012012e4930cf4c1ac53";
 const EMBEDDED_FW_B64 = [
-  "AgCwAgFaAAAAAAAyAAAAAAAAADIAAAAAAAAAMgAAAAAAAAAyAAAAAAAAADIAAAAAAAAAMgAAAAAAAAACHBMAAAAA4vvq8oAsAADg",
-  "++rwgCTmtQIC6/YiAOK1AgLr8iIA4LUCAuvwIjD24KiCIPXT6sb1giKLgiIw9uaogiD12YDPEgx/gP7AAKiBGMDQtgAbGLZAAEAV",
-  "tmcAUBDA4OZUB7QGAFAE5lT49tDg0NDQADJ1gSESARDlgmADAgCBeQDpRABgG3oAkF5zeMN1oAfkk/KjCLgAAgWg2fTa8nWg/+R4",
-  "//bY/XgA6EQAYAp5AHWgAOTzCdj8eMPoRAdgDHkIkAAA5PCj2PzZ+gIAgXWxACLk9bHlgRQUYAX45PbY/eWBBPl4/+T2GOi1AQKA",
-  "A+SA9ZAAAH4QfwDk8KPf+/Wx3vd1ggEiwq91qAB1qQB1yAB1sQB18KV0WgJ7AMDgwILAg8LPkAAAdAHw0IPQgtDgMq+D5YKQAAHw",
-  "76PwkAAB4P6j4P+OBI8FHr7/AR+QAAHu8O+j8OxNYAMAgOiQAAHu8O+j8CLlgpAAA/Dg/34Aw+6fUBR1sQCQB9DAB8AGEgFv0AbQ",
-  "Bw6A5yJ1sQB1jwGQAHgSAW91sgiQAHgSAW91vAKQAZASAW91sQB1vAN1sgwidYcAddgAda0Ada4Ada8AdasAdawAdeEcdeIAdeMA",
-  "deQAdeWQdeZndec4ddHgden8deo/des/dew/de3/de7/de//ddn/dYAcdZA/dZg/daA/dbAAdYgbdcA/dfg/dYwFdaUAdYxFdaYA",
-  "dYyFdbsAdYzFdY0AdYwAInXIAHXJAHXKL3XL+HXML3XN+MLP0qjSyiLlgpAABfDg/yTrUAEi7yQKg/WC7yQZg/WD5HPG2u4CFio+",
-  "UmZ6jqK2yt7yBhouQlYCAgIDAwMDAwMDAwMDAwMDBAQEBASQAATgYAdD4hBTkO8iQ5AQU+LvIpAABOBgB0PiIFOQ3yJDkCBT4t8i",
-  "kAAE4GAHQ+MBU5j+IkOYAVPj/iKQAATgYAdD4wJTmP0iQ5gCU+P9IpAABOBgB0PjBFOY+yJDmART4/sikAAE4GAHQ+MIU5j3IkOY",
-  "CFPj9yKQAATgYAdD4xBTmO8iQ5gQU+PvIpAABOBgB0PjIFOY3yJDmCBT498ikAAE4GAHQ+QBU6D+IkOgAVPk/iKQAATgYAdD5AJT",
-  "oP0iQ6ACU+T9IpAABOBgB0PkBFOg+yJDoART5PsikAAE4GAHQ+QIU6D3IkOgCFPk9yKQAATgYAdD5BBToO8iQ6AQU+TvIpAABOBg",
-  "B0PkIFOg3yJDoCBT5N8ikAAE4GAHQ+IIU5D3IkOQCFPi9yKQAATgYAdD4gRTkPsiQ5AEU+L7IpAABOBgB0PiAlOQ/SJDkAJT4v0i",
-  "kAAE4GAHQ+IBU5D+IkOQAVPi/iKQAATgYAdD5wFTwP4iQ8ABU+f+IpAABOBgB0PnAlPA/SJDwAJT5/0ikAAE4GAHQ+cEU8D7IkPA",
-  "BFPn+yKQAAbk8CD4BpAABnQB8CD5CJAABuBD4ALwIPoIkAAG4EPgBPAg+wiQAAbgQ+AI8CCLCJAABuBD4BDwIIwIkAAG4EPgIPCQ",
-  "AAbg9YIikAAHdAHwkAAE8HWCARICgZAAKBIBb38AdbEAMPoHkAAH5PCAEHWCAcAHEgGj0AcPvzwAQOOQAATk8HWCARICgZAAB+Bg",
-  "AwIBRCLlgpABBvDg/5AABHQB8I+CwAcSAoGQABkSAW8SBGqugpAABsAGEgFvEgRqrYLQBtAH7VIGkAAE5PCPgsAHwAYSAoGQAAwS",
-  "AW/QBtAH7yQd/OQ0AP2Mgo2D4PvutQMq7yQy+uQ0APuKgouD4Pm5BQBQKQmKgouD6fC5BR/vJAj1guQ0APWD7vAijIKNg+7w7yQy",
-  "9YLkNAD1g+TwIhJQFOWCYAx1ggESBQB1ghECBQB/AI+CwAcSBQDQBw+/FQBA8SLlgpABB/Dg/78EAoAnvwcCgCq/FgKAIb8aAoAU",
-  "v08CgCu/UAKAHr9RAoAdv1IigBB1glIidYJQInWCUSJ1gk8idYIaInWCBCJ1ghYidYIHIo+CIn8A7yQI/eQ0AP6Ngo6D4GAEdYIB",
-  "Ig+/FQBA53WCACJ/AO8kzfWC5DQA9YPk8A+/CABA7n8A7yTr9YLkNAD1g+TwD78WAEDuIuWCkAEI8OD/vx4AQB7vJN1AGZABoOTw",
-  "7yTjkAGZ8HWCARJFFxIo2HWCASKQAQjg/yStUAMCCHfvJAqD9YLvJFeD9YPkc3d3d3d36dvwd3dzc3d3XGbiOnBsd2JYQXd3RtF3",
-  "x3d3d3d3d3d3d7V3q3d3d3d3CxV3d0hSdx8pM3d3d3d3d3d3d3d3d3dsepaBd4h3d4+knQH3CAgICAgHBwcICAcHCAgICAcICAcI",
-  "BwcICAgHBwgHCAgICAgICAgIBwgHCAgICAgICAgICAgICAgICAgICAgICAgICAgICAcHBwcIBwgIBwcHCAeQAR3gY+AC8HWCARJF",
-  "F3WCASKQARx0AfB1ggEikAEcdATwdYIBIhJQKnWCASISUGB1ggEiEiqodYIBIhIq1nWCASISK051ggEiEitwdYIBIhIrs3WCASIS",
-  "K6B1ggEiEiuKdYIBIpABHHQC8HWCASKQAZnk8HWCARJFFxIo2HWCASJ1gv8SK9F1ggEidYIBEivRdYIBIhIsa3WCASISNPR1ggEi",
-  "EjUndYIBIhI0OHWCASJ1ggESNqB1ggEidYL/EjagdYIBInWC/xI3D3WCASJ1ggESNw91ggEidYL/Ejd7dYIBInWCARI3e3WCASIS",
-  "N/V1ggEiEjVwdYIBIhI05HWCASJ1gv8SOHR1ggEidYIBEjh0dYIBInWC/xI44HWCASJ1ggESOOB1ggEiEjladYIBInWCACKQABng",
-  "MOMEfwGAAn8AkAEW4P6QAQl0AvCQAQrk8JABC/Cj8JABDfCQAQ7w/e0kxfWC5DQA9YPk8A29CABA7pAA1XQG8H0B7STV9YLkNAD1",
-  "g+TwDb0WAEDu72ARkAAS4DDhCpAACeAw4gMSAUR9AO0kCPWC5DQA9YPg9Q7tdfAGpPUNkAEJ4Pp5AJABD+klDfCJ8AXwdAGAAiXg",
-  "1fD7VQ5gAnQB+JABD+D1CHRptQgDAgq46HAQ5QgkR/WC5DQA9YPk8AIKuOUIdfAEpCRp+HQCNfD8iIKMg6Pg9QmQARDwiIKMg6Oj",
-  "4PUKkAER8O9wAwIKFIUKgsAHwAbABcACwAESMHOFgguFgwzQAdAC0AXQBtAH5QtFDGANkAEL5Qvw5Qyj8AIKuOUIJEf1C+Q0APUM",
-  "hQuChQyD4GADAgq45Qkw4y6FC4KFDIN0AfCQAR3gY+AB8HWCAcAHwAbABcACwAESRRfQAdAC0AXQBtAHAgq4hQqCwAfABsAFwALA",
-  "ARIGW+WC0AHQAtAF0AbQB2AMhQuChQyDdAHwAgq4kAEd4DDgCJABEOBT4HfwkAEQ4PiQAQrgSPCQARHg+OBwAwIKuJABHeAw4R+I",
-  "gsAHwAbABcACwAESBcDlgtAB0ALQBdAG0AeQARHw7nAJkAER4PgkYFAduggAUEjqJMX1C+Q0APUMCpABEeCFC4KFDIPwgDDAB+jE",
-  "I1QfJAIk1fvkNAD8i4KMg+D/dAdY9fAF8HQBgAIl4NXw+0IHi4KMg+/w0AcJuQYAUAMCCQSQAQnq8A29FQBQAwII6e5gCpABCuCQ",
-  "AMXwgAiQAQrgkADW8MAGwAISPYDlgtAC0AZgSu5gQJABEuTwigd+AsPun1AY7iTF9YLkNAD1g+D9vVMGkAESdAHwDoDjkAES4HAb",
-  "vwgAUBbvJMX1guQ0APWDdFPwgAeQAOHgRAjwfwDvJMX1guQ0APWD4P7vJM31guQ0APWD4P3utQUCgAaQAQ10AfAPvwgAQNaQAQ3g",
-  "YCaQAMUSHfh/AO8kzf3kNAD+7yTF9YLkNAD1g+CNgo6D8A+/CABA4n8B7yTV9YLkNAD1g+D+7yTr9YLkNAD1g+D97rUFAoAGkAEO",
-  "dAHwD78WAEDWkAEO4GAskAGVdBbwkADVEh5ufwDvJOv95DQA/u8k1fWC5DQA9YPgjYKOg/APvxYAQOKQAQvg/qPg/5ABBOD8o+D9",
-  "7rUEBe+1BQEikAEBdALwjgWQAQLt8I8FkAED7fCQAZV0A/CQAQHAB8AGEh5u0AbQB5ABBO7w76PwIpABF+D/kAET5PCQARP18MAH",
-  "Ej255YLQB2ALkAET4LQBAJKCgAuPBlMGAe60AQCSgnQCX7QBAJKDUwcE77QBAJL9IpABFOTwwq8SAccSAe8SBLYSRSYST9YSAmgS",
-  "G9rSr3WxAJABGOBgAxIBRJABG+BgCJABG+TwEjFukAEc4GBXkAEc4P/k8L8BBRJFmIBIvwICgAO/AzrABxIt5xIxHxImmpABHeTw",
-  "EjFudYIHEkUXkAJadKDwkAJb5PCQAlx0AvB1gv8SIV3QB78DCxJFmIAGvwQDEkVWkAEZ4GAIkAEZ5PASKNiQARrgYAiQARrk8BIo",
-  "dhIMPZAAAOBwAwIMnRJQCK+CkAAA5PDABxI52RIFmxJQCOWC0AdgP5AAGeAw4wR+AYACfgDucA6QAAngAwNUAWAEfgGAAn4AwAYS",
-  "BhOtgtAGkAey7vCNghJRDRJQCOWCcA4SBjKACe9gAxIGMhIIe5ABFOAkAfDg/78UAFADAgydkAEU5PASKHYCDJ11sQAikAEm5PBD",
-  "lwsiQ5cBkAEmdATwU5vwQ5cEIpABMuBgB5ABJnQC8CKQAS/g/qPg/44EjwXDdAic5J1QBH0IgAKOBZABLeBgLn8Aw++dUB/vJAj8",
-  "5DQR/pABLuAvJFr1guQ0AfWD4IyCjoPwD4DckAEu4C3wgDt/AMPvnVAi7yQI/OQ0Ef6QASvg+qPg++8q9YLkO/WD5JOMgo6D8A+A",
-  "2ZABK+D+o+D/kAEr7S7w5D+j8OWbVPBN9ZtDlwSNBn8AkAEv4Puj4Pzrw5777J/8kAEv6/Dso/C9CABAFpABL+D18KPgRfBwBpAB",
-  "MeBwBMIAgALSAJABMqIA5DPwIq+D5YKQAYTw76PwkAGC4P6j4P9OcAMCDciQAYDg/KPg/cPunO+dUAiQAYDu8O+j8JABLeTwkAGE",
-  "4Pyj4P2QASvs8O2j8JABgOD8o+D9kAEv7PDto/DstQYI7bUHBH8BgAJ/AJABMe/wkAEy5PCQASYE8EOXAQIN2K+D5YKQAYjw76Pw",
-  "kAGG4P6j4P9OcAMCDciQAYjg/KPg/cPunO+dUAiQAYju8O+j8JABLXQB8JABLuTwkAGI4Pyj4P2QAS/s8O2j8Oy1BgjttQcEfwGA",
-  "An8AkAEx7/CQATLk8JABJgTwQ5cBAg3Y5YKQAYzwkAGK4P6j4P9OYAjDdCSe5J9QAwINv5ABjOCQATPwkAE07vCQATXk8JABJnQD",
-  "8EOXASJ/AO8kWvWC5DQB9YPk8A+/IQBA7pABWnQI8JABfuD/v7ACgAMCELCQAX/gkAGN8JABW3Sw8JABjeD+kAFc8H0AfADsLvu7",
-  "fgBAAwIQpcAG7Cwl4PokBCRa9RjkNAH1Get18ASkJGn7dAI18P6Lgo6D4IUYgoUZg/B0BSokWvUY5DQB9RmLgo6Do+CFGIKFGYPw",
-  "dAYqJFr1GOQ0AfUZi4KOg6Oj4IUYgoUZg/B0ByokWvnkNAH6i4KOg6Ojo+CJgoqD8A0MvAcA0AZQAwIQGZABXe3wkAF+5PAiv8EC",
-  "gAMCEX6QAVt0wfCQBHDgkAFc8JAEceCQAV3wkARx4KPgkAFe8JAEc+CQAV/wkAR14JABYPCQBHbgkAFh8JAEd+CQAWLwkAR44JAB",
-  "Y/CQBHngkAFk8JAEeeCj4JABZfCQBHvgkAFm8JAEfOCQAWfwkAR94JABaPCQBH7gkAFp8JAEf+CQAWrwkAR/4KPgkAFr8JAEgeCQ",
-  "AWzwkASB4KPgkAFt8JAEg+CQAW7wkARz4KPgkAFv8JAEt+CQAXDwkAS24JABcfCQAX7k8CK/ogKAAwISEpABf+CQAY7wkAFbdKLw",
-  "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",
-  "o/CQBJN0AvASKNgCPFO/AmyQBJbg/78MAEB0kASU4P6j4P+OBI8Fw3QynOSdUAR9MoACjgWQBJbk8I0Hw5//kASh5PCPgsAFEjDm",
-  "0AV/AJAElOD8o+D+7MOd/O6f/pAElOzw7qPwkASU4PXwo+BF8HAdkASTdAPwEijYgBKQBJbg/794AEAIkASS5PASKNiQBJfgYEmQ",
-  "BJjgJAHwo+A0APCQBJjg/qPg/5AHvnRk8OSj8I6Cj4MSUuLlgoWD8EXwcAMSKNiQBJjg/qPg/8PulFjvlAJACJAEl+TwEijYkASK",
-  "4GACdAH/kASS4GACdAJCB5AEl+BgAnQEkASDT/CQBIXgJAHwo+A0APCQBIXg/qPg/8PulOjvlANQASKQBIXk8KPwkARw4DDgSJAB",
-  "FeBgQpAEf+D+o+D/jgSPBcN0AZzknVAPHr7/AR+QBH/u8O+j8IAfkARx4P6j4P+QBH/u8O+j8JAEiuBwCZAEkuBwAxI0wJAEcOAw",
-  "4UKQARXgYDwSUAjlgnA1kASB4P6j4P+OBI8Fw3QBnOSdUA4evv8BH5AEge7w76PwIpAEeeD+o+D/kASB7vDvo/ACNOQikASX4HAD",
-  "9YIikASY4P6j4P/D7pQB75QAQAd0PJ7kn1AQw+6UjO+UAEALdMie5J9ABHWCASJ1ggAir/Cug+WCkASy8O6j8O+j8JAEl+BwA/WC",
-  "IpAEsuD9o+D+o+D/kASY4Puj4PyQB7Z0ZPDko/CLgoyDwAfABsAFElI6q4LQBdAG0AfrIOAEfAGAAnwAjYKOg4/w7BJSx3WCASKQ",
-  "BHXg/5AEe+D+kASK4HADAj71vxgAQAMCPvWQBIvg/XA27ySi++Q0AfyQBHbgi4KMg/DvJLr75DQB/JAEd+CLgoyD8O8k0vvkNAH8",
-  "kAR44IuCjIPwAj/KvQEp7ySi9YLkNAH1g+Tw7yS69YLkNAH1g3T/8O8k0vWC5DQB9YN03PACP8q9AinvJKL1guQ0AfWDdP/w7yS6",
-  "9YLkNAH1g3Tc8O8k0vWC5DQB9YPk8AI/yu8kovWC5DQB9YN0//DvJLr1guQ0AfWDdP/w7yTS9YLkNAH1g3T/8AI/ypAEkuBwAwI/",
-  "f78YAFB8kAST4P3gYAO9AzbvJKL85DQB/ZAEduCMgo2D8O8kuvzkNAH9kAR34IyCjYPw7yTS/OQ0Af2QBHjgjIKNg/ACP8rvJKL8",
-  "5DQB/ZAEduD7dP/Dm4yCjYPw7yS69YLkNAH1g3T/8O8k0vzkNAH9kAR44Pt0/8ObjIKNg/CAS5AEcOAw4ES/GABQP+8kovzkNAH9",
-  "kAR24AMDVD+Mgo2D8O8kuvzkNAH9kAR34AMDVD+Mgo2D8O8k0v/kNAH9kAR44AMDVD+Pgo2D8JAEl+BgfL4YAFB3kASY4P2j4P+Q",
-  "B7Z0ZPDko/CNgo+DwAYSUjqtgtAG7SDgBH8BgAJ/AO4kovzkNAH972AHkAR84PuAAnsAjIKNg+vw7iS6/OQ0Af3vYAeQBH3g+4AC",
-  "ewCMgo2D6/DuJNL85DQB/e9gB5AEfuD/gAJ/AIyCjYPv8CKQBHDgMOFEvhgAUD/uJKL95DQB/5AEfOADA1Q/jYKPg/DuJLr95DQB",
-  "/5AEfeADA1Q/jYKPg/DuJNL+5DQB/5AEfuADA1Q/joKPg/AikAS15PCQBIrgYAaQBLV0AfCQBJLgYAiQBLXgQ+AC8JAEl+BgCJAE",
-  "teBD4ATwkAS14PWCInWxACKv8K6D5YKQBNnw7qPw76PwkATcdDzwkATZ4P2j4P6j4P98AOwt+eQ++o8DiYKKg4vwElON+ZAE3OAp",
-  "+ex18BGkafAMvB8AQNuQBNzg9YIir4PlgpAE3fDvo/CQBN3g/qPg/5AE33Q88I6Cj4Pkk/29pQ2Ogo+Do+ST/b1aAoAEdYIAIn0A",
-  "7S71guQ/9YPkk/yQBN/gLPztdfARpGzwDb0fAEDidB8u9YLkP/WD5JP/kATf4LUHBH8BgAJ/AI+CIq+D5YKQBODw76PwkATg4P6j",
-  "4P99AO0u++Q//IuCjIPkk2AEdYIAIg29IABA6HWCASKQBOJ0//B/AI8F5CNU4M3EI81tzVTgzW0kZv6Ngo6DwAcSQR/lgtAHYAWQ",
-  "BOLv8A+/IABA05AE4uD1giLlgpAE4/B/AO8kufWC5DQE9YPk8A+/IABA7pAEuXSl8JAEuvTwkATj4JAEu/CQAZngkAS88JABmuCQ",
-  "BL3wkAGb4JAEvvCQAZzgkAS/8JABneCQBMDwkAGe4JAEwfCQAZ/gkATC8JABoOBgAnQBkATD8JABHeBUA5AExPCQBHDgkATF8JAE",
-  "ceCQBMbwkARx4KPgkATH8JAEc+CQBMjwkARz4KPgkATJ8JAEdeCQBMrwkAR24JAEy/CQBHfgkATM8JAEeOCQBM3wkAR54JAEzvCQ",
-  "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",
-  "ACb/ABkBKQJ1CJUFsQLABQEJBqEBhQYFBxngKecVACUBdQGVCIECBQcZACmfFQAlAXUBlaCBAsAGAP8JAaEBhQgVACb/AAkAdQiV",
-  "ILECwBIBEAEAAAAIAjQBAzACAQIDAQkCOwACAQCg+gkEAAABAwEBAAkhEQEAASJDAAcFgQMIAAEJBAEAAQMAAAAJIREBAAEiwwAH",
-  "BYIDQAABBAMJBBYDQwBoAGkAbQBlAHIAYQBHAFAATAAgA0MAaABpAG0AZQByAGEAIABLAE0ANwAgAEcAUABMACADRwBQAEwAdgAz",
-  "AC0AUwBIADYAOABGADkAMAAzAEEA/wAAAP8AAAD//8gAAP/c/wC0//DmAAAdAAAAHgAAAAAAACAAAABAAAAAAAAAAAAGAAAAIAAA",
-  "ACkAAAAAAAAAAAAAAAsAAAAJAAAAOgAAAD4AABAAAAAEAAAAAAAAAAIAAAAAGAAAAD8AAAA7AAAAAAAAACgAAAEAAAAADgAAABMA",
-  "AAAAAAAAkAAAAAAAAAAsAAAADAAAAIcAAAgAAAAAAAAAAAAAAAAEAAAAPQAAABIAAAAAAAAAZAAAAJEAAAArAAAANQAAAEAAAAAc",
-  "AAAATQAAACQAAAAWAAAALQAAAEEAAAAhAAAALwAAACUAAAAHAAAALgAAAEIAAAAAAAAAMAAAACYAAAAaAAAAKgAAAEQAAABGAAAA",
-  "SgAAAEwAAAAIAAAADwAAAEUAAABHAAAASAAAAEsAAAAUAAAADQAAAEMAAACJAAAAMQAAACcAAAAFAAAATgAAAFMAAABfAAAAXAAA",
-  "AFkAAAAZAAAAIgAAAFQAAABgAAAAXQAAAFoAAAAVAAAAIwAAAFUAAABhAAAAXgAAAFsAAAAXAAAAPAAAAFYAAABXAAAAhQAAAFgA",
-  "AAAbAAAAHwAAADIAAAAAAAAAYgAAAGMAAABlAAAACgAAAFIAAABQAAAAUQAAAAAAAAA5AAAANgAAADcAAAA4AAAATwAAABAAAAAR",
-  "AAAAMwAAAEkAAAAAAAAAAAAAADQAAAAAAKVaS00CAAoAGQA8AHgA+gD0AQUACgAeADwAeAAsAT09PSBDSElNRVJBIEtNNyBHUEx2",
-  "MyBRVUlDSyBHVUlERSAoRlcgdjIuMykgPT09CltSRVBPXSBodHRwczovL2dpdGh1Yi5jb20vc2l1amFja3kvY2hpbWVyYV9rbTdf",
-  "Z3BsX2Zpcm13YXJlCltTQVZFIC8gUkVMT0FEIEVFUFJPTV0gRm4rUzogU2F2ZSBTZXR0aW5ncyB0byBFRVBST00gKEdyZWVuIHgy",
-  "KSB8IEZuK1I6IFJlbG9hZCBTYXZlZCAoQ3lhbiB4MikKW1RZUEUtT1VUIFJFUE9SVFNdIEZuK1Agb3IgRm4rUHJ0U2M6IFR5cGUg",
-  "TGl2ZSBDb25maWcgfCBGbitIIG9yIEZuK0c6IFR5cGUgUXVpY2sgR3VpZGUgKEVzYyBjYW5jZWxzKQpbTU9VU0UgS0VFUC1BV0FL",
-  "RV0gRm4rTTogVG9nZ2xlIE1vdXNlIE1vdmUgfCBGbitCOiBUb2dnbGUgQm9vdCBEZW1vIHwgRm4rRDogUnVuIFNxdWFyZSBEZW1v",
-  "CltNT1VTRSBUVU5JTkddIEZuK1VwL0Rvd246IFJhbmdlICgyLi41MDBweCkgfCBGbitbL106IEludGVydmFsICg1Li4zMDBzKSB8",
-  "IEZuKywvLjogTEVEIFpvbmUgfCBGbisvOiBMRUQgQ29sb3IKW05VTUxPQ0sgS0VFUC1BV0FLRV0gRm4rTjogVG9nZ2xlIE51bUxv",
-  "Y2sgRmxhc2ggfCBGbitUOiBUZXN0IEZsYXNoIHwgRm4rOy8nOiBJbnRlcnZhbCB8IEZuK0svTDogWm9uZSB8IEZuK086IENvbG9y",
-  "CltSR0IgTU9ERVNdIEZuK1NjckxrOiBDeWNsZSBNb2RlIHwgRm4rMS4uNTogV2F2ZS9TdGF0aWMvQnJlYXRoZS9TcGVjdHJ1bS9D",
-  "dXN0b20gfCBGbiswOiBPZmYgfCBGbitJbnM6IENvbG9yCltSR0IgVFVOSU5HXSBGbitQZ1VwL1BnRG46IEJyaWdodG5lc3MgfCBG",
-  "bitMZWZ0L1JpZ2h0OiBTcGVlZCB8IEZuK1BhdXNlOiBNdXRlIHwgRm4rWi9YL0M6IEN1c3RvbSBab25lIFByZXYvTmV4dC9Db2xv",
-  "cgpbTE9DS1MgJiBSRVNFVF0gRm4rV2luOiBXaW5Mb2NrIHwgRm4rVzogV0FTRC1Td2FwIHwgRm4rRXNjOiBSZXNldCBEZWZhdWx0",
-  "cyAodGhlbiBGbitTIHRvIHNhdmUpCltCT09UTE9BREVSXSBGbitCYWNrc3BhY2UrRXNjIChvciBob2xkIEVzYyB3aGlsZSBwbHVn",
-  "Z2luZyBVU0IpOiBFbnRlciBJU1AgRmxhc2ggTW9kZQpbV0VCIC8gVUkgLyBDTEldIE9wZW4gcmVhZG1lLmh0bWwsIHJ1biBweXRo",
-  "b24zIGd1aS9jaGltZXJhX2ttN191aS5weSwgb3IgY2hpbWVyYS1rbTctY3RsCj09PSBFTkQgUVVJQ0sgR1VJREUgPT09CgBPTgBP",
-  "RkYAMDEyMzQ1Njc4OUFCQ0RFRgA9PT0gQ0hJTUVSQSBLTTcgR1BMdjMgTElWRSBDT05GSUcgKEZXIHYyLjMpID09PQoAW1JFUE9d",
-  "IGh0dHBzOi8vZ2l0aHViLmNvbS9zaXVqYWNreS9jaGltZXJhX2ttN19ncGxfZmlybXdhcmUKAFtFRVBST01dIFN0YXR1cz0AVU5T",
-  "QVZFRCAoUHJlc3MgRm4rUyB0byBzYXZlLCBGbitSIHRvIHJlbG9hZCkARkFDVE9SWV9ERUZBVUxUIChQcmVzcyBGbitTIHRvIHNh",
-  "dmUpAFNBVkVEACB8IFNhdmVDb3VudD0AIHwgSm91cm5hbFNsb3Q9AG5vbmUKAC8zMQoAW1JHQl0gTW9kZT0Ab2ZmAHdhdmUAc3Rh",
-  "dGljAGJyZWF0aGUAc3BlY3RydW0AY3VzdG9tACB8IEJyaWdodD0ALzQgfCBTcGVlZD0ALzQgfCBTdGF0aWNDb2xvcj0AIHwgTXV0",
-  "ZT0AIHwgRWRpdFpvbmU9WgBbTE9DS1NdIFdpbkxvY2s9ACB8IFdBU0QtU3dhcD0AW01PVVNFXSBLZWVwQXdha2U9ACB8IEJvb3RE",
-  "ZW1vPQAgfCBFdmVyeT0AcyB8IFJhbmdlPQBweCB8IExFRD1aACB8IE5leHRJbj0AcwoAW05VTUxPQ0tdIEtlZXBBd2FrZT0AcyB8",
-  "IExFRD1aAFtLRVlNQVBdIEN1c3RvbVNsb3RzPQAgKAA6MHgAIC4uLgA9PT0gRU5EIENPTkZJRyAoRm4rSDogUXVpY2sgR3VpZGUg",
-  "fCBGbitTOiBTYXZlIHRvIEVFUFJPTSkgPT09CgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-  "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",
+  "AgCwAgFaAAAAAAAyAAAAAAAAADIAAAAAAAAAMgAAAAAAAAAyAAAAAAAAADIAAAAAAAAAMgAAAAAAAAACHtUAAAAA4vvq8oAsAADg",
+  "++rwgCTmtQIC6/YiAOK1AgLr8iIA4LUCAuvwIjD24KiCIPXT6sb1giKLgiIw9uaogiD12YDPEg0zgP7AAKiBGMDQtgAbGLZAAEAV",
+  "tmcAUBDA4OZUB7QGAFAE5lT49tDg0NDQADJ1gX8SARDlgmADAgCBeQDpRABgG3oAkF+eeA51oAvkk/KjCLgAAgWg2fTa8nWg/+R4",
+  "//bY/XgA6EQAYAp5AHWgAOTzCdj8eA7oRAtgDHkMkAAA5PCj2PzZ+gIAgXWxACLk9bHlgRQUYAX45PbY/eWBBPl4/+T2GOi1AQKA",
+  "A+SA9ZAAAH4QfwDk8KPf+/Wx3vd1ggEiwq91qAB1qQB1yAB1sQB18KV0WgJ7AMLPdSIBMq6Cr4OOBI8FHr7/AR/sTWADAIDwIq+C",
+  "fgDD7p9QFHWxAJAH0MAHwAYSAWDQBtAHDoDnInWxAHWPAZAAeBIBYHWyCJAAeBIBYHW8ApABkBIBYHWxAHW8A3WyDCJ1hwB12AB1",
+  "rQB1rgB1rwB1qwB1rAB14Rx14gB14wB15AB15ZB15md15zh10eB16fx16j916z917D917f917v917/912f91gBx1kD91mD91oD91",
+  "sAB1iBt1wD91+D91jAV1pQB1jEV1pgB1jIV1uwB1jMV1jQB1jAAidcgAdckAdcovdcv4dcwvdc34ws/SqNLKIuWCkFR/k/90P1/+",
+  "dP9u/e8jI1QD/3AI7kLi7VKQgBy/AQjuQuPtUpiAEb8CCO5C5O1SoIAG7kLn7VLAfATc/nT/ZfhUD/x0/2WIJeD7dDBbQgQAAAAA",
+  "dP9l+FQP+3T/ZYgl4Pp0MFpCA+9wCO5CkO1S4oAcvwEI7kKY7VLjgBG/AgjuQqDtUuSABu5CwO1S5wAAAADrXPWCIn8BQ+IgU5Df",
+  "kAAowAcSAWDQB34AdbEAMPoEfwCAFHWCAcAHwAYSAXXQBtAHDr48AEDiQ5AgU+Lf72ADAgFEIn8A7yQq9YLkNAD1g+8ka/nn8O8k",
+  "FfWC5DQA9YPk8A+/FQBA3nUkASLlJWAXfwDvJBX1guQ0APWD5PAPvxUAQO51JQB1JwCFJ4ISAk2Fgih1KQDlI2Be5SckAPvkNAD8",
+  "i4KMg+D1KWBM5Sd18Aak9Sp+AI7wBfB0AYACJeDV8Pv1K1UpYCLuJSokP/rkNAD9ioKNg+D/H4qCjYPv8O9wCHT/ZStSKRUjDr4G",
+  "AEDFi4KMg+Up8OUnJGv55/9lKP50/2UpUgbuYHjlKF797mIH5Sd18Aak/O1gEOUnJBX1guQ0APWD7fB1JQHlJyRr+KYH5SckKvvk",
+  "NAD9i4KNg+BSB4uCjYPv8OUnJAD1guQ0APWD7kUp8HUkAX8Aj/AF8HQBgAIl4NXw+15gEO8sJD/1guQ0APWDdAXwBSMPvwYAQNoF",
+  "J3TrJSdAAwIDayKvgr8EAoAnvwcCgCq/FgKAIb8aAoAUv08CgCu/UAKAHr9RAoAdv1IigBB1glIidYJQInWCUSJ1gk8idYIaInWC",
+  "BCJ1ghYidYIHIo+CIn8A7yRr+edgBHWCASIPvxUAQO91ggAifwDvJMX1guQ0APWD5PAPvwgAQO5/AO8k4/WC5DQA9YPk8A+/FgBA",
+  "7pAA/OTwo/B1JAEidWcAfgDuJGv55/xgNO518Aak/XsAi/AF8HQBgAIl4NXw+1xgFustdfAEpCQr+nQCNfD/ioKPg6PgQmcLuwYA",
+  "QNQOvhUAQL6FZ4Iir4K/HgBAHu8k3UAZkAGN5PDvJOOQAYbwdYIBEj0YEilbdYIBIr8VAoBOvxYCgD+/KQKATr8rAoArvy0CgBy/",
+  "LgKADb9MRhJJaRIDJXWCASISSbcSAyV1ggEiEknjEgMldYIBIhJRfhIDJXWCASKQAQF0AfB1ggEikAEBdATwdYIBIpABAXQC8HWC",
+  "ASKPgsAHElEr5YLQB2AHEgMldYIBIu8krVADAgfs7yQKg/WC7yRXg/WD5HPs7Ozs7EAyR+zsxcXs7MjVOaDiu+zs7Kfs7K4o7B7s",
+  "7Ozs7Ozs7OwM7Ozs7Ozs7GJv7Oyuu+x8iZbs7Ozs7Ozs7Ozs7Ozsu8/x1uzd7OznAvhYTgcHBwcHBwcHBwcGBgcHBwcHBwcGBwcH",
+  "BwcHBgcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcGBgYGBwYHBwYHBgcHYwwCdYIBEj0YdYIBIhJE",
+  "lBIDJXWCASISRLcSAyV1ggEiEirRdYIBIhIq/HWCASJ1ggESK1J1ggEidYL/EitSdYIBIhIrwXWCASJ1gv8SK451ggEidYIBEiuO",
+  "dYIBIpABhuTwdYIBEj0YEilbdYIBInWC/xIr0nWCASJ1ggESK9J1ggEiEixSdYIBIhIyXHWCASISMol1ggEiEjGjdYIBInWCARIz",
+  "w3WCASJ1gv8SM8N1ggEidUz/dYIAEjP8dYIBInVMAXWCABIz/HWCASJ1Tf91ggASNGt1ggEidU0BdYIAEjRrdYIBInWCABI0zHWC",
+  "ASISMs11ggEiEjJHdYIBInVM/3WCARIz/HWCASJ1TAF1ggESM/x1ggEidU3/dYIBEjRrdYIBInVNAXWCARI0a3WCASJ1ggESNMx1",
+  "ggEidYIAIq+C5SVwASLABxIFB4WCLNAHfQDtJBX1guQ0APWD4PztJCr1guQ0APWD4Pt0/2tSBOz7cAMCCO/tdfAGpPx6AIrwBfB0",
+  "AYACJeDV8PtbcAMCCObqLPm5aQMCCObpdfAEpCQr+HQCNfD+iIKOg6Oj4P7lWmAjjoLAB8AFwATAA8ACEkui0ALQA9AE0AXQB+Va",
+  "cGUSAyUCBNSQBrDgYCmOXI9diYLAB8AFwATAA8ACEkoN0ALQA9AE0AXQB5AGsOBwNhIDJQIE1JAKqOBgKoUsZY9mjoLAB8AFwATA",
+  "A8ACElLD0ALQA9AE0AXQB5AKqOBwBhIDJQIE1Aq6BgBQAwIILw29FQBQAwIIAyJ4fOYw4wR/AYACfwCPMBI4i4WCMXUzAuT1NPU1",
+  "9Tb1N/U45VpwE+UwYA94deYw4Ql4bOYw4gMSAUTlWnAMkAaw4HAGkAqo4GAGhTCCAgfw5SRwBuUmtTEBInUkAIUxJoUJMnsA6yS9",
+  "9YLkNAD1g+TwC7sIAEDukADNdAbwewHrJM31guQ0APWD5PALuxYAQO51LQB1LwDlLSRr+YcG5S0kKvWC5DQA9YPg/HT/bFIG7vxw",
+  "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",
+  "ADUAAABAAAAAHAAAAE0AAAAkAAAAFgAAAC0AAABBAAAAIQAAAC8AAAAlAAAABwAAAC4AAABCAAAAAAAAADAAAAAmAAAAGgAAACoA",
+  "AABEAAAARgAAAEoAAABMAAAACAAAAA8AAABFAAAARwAAAEgAAABLAAAAFAAAAA0AAABDAAAAiQAAADEAAAAnAAAABQAAAE4AAABT",
+  "AAAAXwAAAFwAAABZAAAAGQAAACIAAABUAAAAYAAAAF0AAABaAAAAFQAAACMAAABVAAAAYQAAAF4AAABbAAAAFwAAADwAAABWAAAA",
+  "VwAAAIUAAABYAAAAGwAAAB8AAAAyAAAAAAAAAGIAAABjAAAAZQAAAAoAAABSAAAAUAAAAFEAAAAAAAAAOQAAADYAAAA3AAAAOAAA",
+  "AE8AAAAQAAAAEQAAADMAAABJAAAAAAAAAAAAAAA0AAAAAAClWktNgwHqAOkA4gC3ALYAzQC1AIoBIwKUAZIBAgAKABkAPAB4APoA",
+  "9AEFAAoAHgA8AHgALAEsnrSgoaKkNKanpa42LTc4Jx4fICEiIyQlJrMzti63uJ/ExcbHyMnKy8zNzs/Q0dLT1NXW19jZ2tvc3S8x",
+  "MKOtNURFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdr7GwtT09PSBDSElNRVJBIEtNNyBHUEx2MyBRVUlDSyBHVUlERSAoRlcgdjIu",
+  "NCB8IDEwMDBIeiBFQUdFUikgPT09CltSRVBPXSBodHRwczovL2dpdGh1Yi5jb20vc2l1amFja3kvY2hpbWVyYV9rbTdfZ3BsX2Zp",
+  "cm13YXJlCltTQVZFIC8gUkVMT0FEIEVFUFJPTV0gRm4rUzogU2F2ZSBBbGwgdG8gRUVQUk9NIChHcmVlbiB4MikgfCBGbitSOiBS",
+  "ZWxvYWQgU2F2ZWQgKEN5YW4geDIpCltLRVlCT0FSRCBMT0NLXSBGbitEZWwgKG9yIEN1c3RvbSBMb2NrIEtleSk6IExvY2sgKDMg",
+  "TEVEcyBmbGFzaDsgVHlwZSBQYXNzd29yZCtFbnRlciAtPiBHcmVlbj1VbmxvY2ssIFJlZD1Xcm9uZykKW0xPQ0sgU0VUVVAgJiBX",
+  "SVBFXSBGbis9OiBSZWNvcmQgUGFzc3dvcmQrRW50ZXIgfCBGbistOiBTZXQgQ3VzdG9tIExvY2sgS2V5IHwgSG9sZCBFc2Mgb24g",
+  "VVNCIHBsdWctaW46IElTUCBSZWZsYXNoICYgV2lwZQpbVEVYVCBNQUNST1MgKDEweDk2QildIEZuK1RhYiAtPiBQcmVzcyBLZXkg",
+  "LT4gVHlwZSBUZXh0IC0+IEZuK1RhYjogUmVjb3JkIE1hY3JvICgwIGNoYXJzIGNsZWFycykgfCBGbis8S2V5PjogU2VuZCBUZXh0",
+  "CltUWVBFLU9VVCBSRVBPUlRTXSBGbitQIG9yIEZuK1BydFNjOiBUeXBlIExpdmUgQ29uZmlnIHwgRm4rSCBvciBGbitHOiBUeXBl",
+  "IFF1aWNrIEd1aWRlIChFc2MgY2FuY2VscykKW01PVVNFIEtFRVAtQVdBS0VdIEZuK006IFRvZ2dsZSB8IEZuK0I6IEJvb3QgRGVt",
+  "byB8IEZuK0Q6IFNxdWFyZSBEZW1vIHwgRm4rVXAvRG93bjogUmFuZ2UgfCBGbitbL106IEludGVydmFsIHwgRm4rLC8uLyAvOiBM",
+  "RUQKW05VTUxPQ0sgS0VFUC1BV0FLRV0gRm4rTjogVG9nZ2xlIHwgRm4rVDogVGVzdCBGbGFzaCB8IEZuKzsvJzogSW50ZXJ2YWwg",
+  "fCBGbitLL0wvTzogWm9uZSAmIENvbG9yCltSR0JdIEZuK1NjckxrOiBNb2RlIHwgRm4rMS4uNS8wOiBXYXZlL1N0YXRpYy9CcmVh",
+  "dGhlL1NwZWN0cnVtL0N1c3RvbS9PZmYgfCBGbitJbnM6IENvbG9yIHwgRm4rUGdVcC9QZ0RuOiBCcmlnaHQgfCBGbitaL1gvQzog",
+  "Wm9uZQpbU1lTVEVNXSBGbitXaW46IFdpbkxvY2sgfCBGbitXOiBXQVNELVN3YXAgfCBGbitFc2M6IEZhY3RvcnkgRGVmYXVsdHMg",
+  "fCBGbitCa3NwK0VzYzogRW50ZXIgSVNQIE1vZGUKPT09IEVORCBRVUlDSyBHVUlERSA9PT0KAE9OAE9GRgAwMTIzNDU2Nzg5QUJD",
+  "REVGAIVdiV2OXZVdnV2mXW9mZgB3YXZlAHN0YXRpYwBicmVhdGhlAHNwZWN0cnVtAGN1c3RvbQA9PT0gQ0hJTUVSQSBLTTcgR1BM",
+  "djMgTElWRSBDT05GSUcgKEZXIHYyLjQgfCAxMDAwSHogRUFHRVIpID09PQoAW0VFUFJPTV0gAFVOU0FWRUQgKEZuK1MgdG8gc2F2",
+  "ZSkAU0FWRUQAREVGQVVMVAAgfCBTYXZlcz0AIHwgU2xvdD0Abm9uZQoALzMxCgBbUkdCXSBNb2RlPQAgfCBCcj0ALzQgfCBTcGQ9",
+  "AC80IHwgQ29sb3I9ACB8IE11dGU9AFtTRUNVUklUWV0gUGFzc3dvcmQ9AFNFVCgAIGtleXMpAE5PTkUAIHwgTG9ja0tleT0ARm4r",
+  "RGVsAEZuKwAgfCBXaW5Mb2NrPQAgfCBXQVNEPQBbTUFDUk9TXSBBY3RpdmU9AC8xMAAgKAAgTQA6MHgAICkAW01PVVNFXSAAIHwg",
+  "Qm9vdERlbW89ACB8IABzIHwgAHB4IHwgWgAgfCBbTlVNTE9DS10gAHMgfCBaAFtLRVlNQVBdIEN1c3RvbVNsb3RzPQAgfCA9PT0g",
+  "RU5EIENPTkZJRyAoRm4rSDogUXVpY2sgR3VpZGUgfCBGbitTOiBTYXZlKSA9PT0KACFAIyQlXiYqKCkALT1bXVwjOydgLC4vAF8r",
+  "e318fjoifjw+PwAvKi0rCjEyMzQ1Njc4OTAuAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
   "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
   "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
   "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
@@ -1885,23 +2199,43 @@ async function triggerAction(act) {
 async function saveEEPROM() {
   const p = new Uint8Array(32);
   p[0] = 0xB2; p[1] = 1;
-  if (await sendFeat08(p)) await refreshFromDevice();
+  if (await sendFeat08(p)) {
+    await sleep(50);
+    await refreshFromDevice();
+  }
 }
 
 async function reloadEEPROM() {
   const p = new Uint8Array(32);
   p[0] = 0xB2; p[1] = 3;
-  if (await sendFeat08(p)) await refreshFromDevice();
+  if (await sendFeat08(p)) {
+    await sleep(25);
+    await refreshFromDevice();
+  }
 }
 
 /* Initialize page, detect local ISP bridge, and start live WebHID telemetry poll */
 (async function init() {
   const sel = document.getElementById("kmTarget");
-  KEY_OPTIONS.forEach(([name]) => {
+  const macKeySel = document.getElementById("macKey");
+  KEY_OPTIONS.forEach(([name, mod, kc]) => {
     const o = document.createElement("option");
     o.value = name; o.textContent = name;
     sel.appendChild(o);
+    if (kc !== 0 && !["ESC","TAB","S","R","DELETE","MINUS","EQUAL"].includes(name)) {
+      const mo = document.createElement("option");
+      mo.value = name; mo.textContent = `Fn + ${name}`;
+      macKeySel.appendChild(mo);
+    }
   });
+  macKeySel.value = "Q";
+  const macIdxSel = document.getElementById("macIdx");
+  for (let i = 0; i < 10; i++) {
+    const o = document.createElement("option");
+    o.value = String(i); o.textContent = `Macro #${i + 1}`;
+    macIdxSel.appendChild(o);
+  }
+  renderMacroTable();
   renderZones();
   renderKeyboard();
   syncCommands();

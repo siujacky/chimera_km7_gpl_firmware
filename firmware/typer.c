@@ -1,10 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
- * Hardware USB HID ASCII Text Typer for Chimera KM7 (SH68F903A)
- *
- * - Caps-Lock aware: automatically compensates for host Caps Lock LED state
- * - Auto-indent safe: every line starts at column 0 (no leading spaces/tabs)
- * - Esc emergency cancel: pressing Escape immediately aborts and releases keys
+ * Hardware USB HID ASCII Text Typer & Macro Streamer (SH68F903A) — v2.4
  *
  * Copyright (C) 2026 Chimera KM7 GPL Contributors
  */
@@ -16,47 +12,74 @@
 #include "keepawake.h"
 #include "keymap.h"
 #include "nvm.h"
+#include "security.h"
+#include "macro.h"
 
 #define TYPER_IDLE          0u
 #define TYPER_WAIT_RELEASE  1u
 #define TYPER_PRESS         2u
 #define TYPER_RELEASE       3u
 
-#define TYPER_CFG_BUF_SIZE  640u
+#define TYPER_CFG_BUF_SIZE  512u
 
-static __xdata uint8_t  s_state;
+static __data  uint8_t  s_state;
 static __xdata uint8_t  s_from_xdata;
-static const __code uint8_t * __xdata s_rom_ptr;
+static const __code  uint8_t * __xdata s_rom_ptr;
+static const __xdata uint8_t * __xdata s_ram_ptr;
 static __xdata uint16_t s_buf_idx;
 static __xdata uint16_t s_buf_len;
-static __xdata uint16_t s_phase_ms;
+static __xdata uint8_t  s_phase_ms;
 static __xdata uint8_t  s_cur_char;
 
 static __xdata uint8_t  s_cfg_buf[TYPER_CFG_BUF_SIZE];
 static __xdata uint8_t  s_typer_boot[8];
 static __xdata uint8_t  s_typer_nkro[22];
 
-/* Complete Quick Guide stored in Code Flash ROM (zero RAM footprint) */
+/* Bit 7 (0x80) = Left Shift; Bit 6 (0x40) = Alpha (CapsLock-compensating); Bits 0..5 = HID Usage */
+#define SH 0x80u
+#define AL 0x40u
+
+static const __code uint8_t k_ascii_hid[95] = {
+    /* 0x20 ' ' .. 0x2F '/' */
+    0x2Cu,      SH|0x1Eu,   SH|0x34u,   SH|0x20u,   SH|0x21u,   SH|0x22u,   SH|0x24u,   0x34u,
+    SH|0x26u,   SH|0x27u,   SH|0x25u,   SH|0x2Eu,   0x36u,      0x2Du,      0x37u,      0x38u,
+    /* 0x30 '0' .. 0x3F '?' */
+    0x27u,      0x1Eu,      0x1Fu,      0x20u,      0x21u,      0x22u,      0x23u,      0x24u,
+    0x25u,      0x26u,      SH|0x33u,   0x33u,      SH|0x36u,   0x2Eu,      SH|0x37u,   SH|0x38u,
+    /* 0x40 '@' .. 0x4F 'O' */
+    SH|0x1Fu,   SH|AL|0x04u,SH|AL|0x05u,SH|AL|0x06u,SH|AL|0x07u,SH|AL|0x08u,SH|AL|0x09u,SH|AL|0x0Au,
+    SH|AL|0x0Bu,SH|AL|0x0Cu,SH|AL|0x0Du,SH|AL|0x0Eu,SH|AL|0x0Fu,SH|AL|0x10u,SH|AL|0x11u,SH|AL|0x12u,
+    /* 0x50 'P' .. 0x5F '_' */
+    SH|AL|0x13u,SH|AL|0x14u,SH|AL|0x15u,SH|AL|0x16u,SH|AL|0x17u,SH|AL|0x18u,SH|AL|0x19u,SH|AL|0x1Au,
+    SH|AL|0x1Bu,SH|AL|0x1Cu,SH|AL|0x1Du,0x2Fu,      0x31u,      0x30u,      SH|0x23u,   SH|0x2Du,
+    /* 0x60 '`' .. 0x6F 'o' */
+    0x35u,      AL|0x04u,   AL|0x05u,   AL|0x06u,   AL|0x07u,   AL|0x08u,   AL|0x09u,   AL|0x0Au,
+    AL|0x0Bu,   AL|0x0Cu,   AL|0x0Du,   AL|0x0Eu,   AL|0x0Fu,   AL|0x10u,   AL|0x11u,   AL|0x12u,
+    /* 0x70 'p' .. 0x7E '~' */
+    AL|0x13u,   AL|0x14u,   AL|0x15u,   AL|0x16u,   AL|0x17u,   AL|0x18u,   AL|0x19u,   AL|0x1Au,
+    AL|0x1Bu,   AL|0x1Cu,   AL|0x1Du,   SH|0x2Fu,   SH|0x31u,   SH|0x30u,   SH|0x35u
+};
+
+/* Complete Quick Guide in Code Flash ROM */
 static const __code char k_quick_guide[] =
-    "=== CHIMERA KM7 GPLv3 QUICK GUIDE (FW v2.3) ===\n"
+    "=== CHIMERA KM7 GPLv3 QUICK GUIDE (FW v2.4 | 1000Hz EAGER) ===\n"
     "[REPO] https://github.com/siujacky/chimera_km7_gpl_firmware\n"
-    "[SAVE / RELOAD EEPROM] Fn+S: Save Settings to EEPROM (Green x2) | Fn+R: Reload Saved (Cyan x2)\n"
+    "[SAVE / RELOAD EEPROM] Fn+S: Save All to EEPROM (Green x2) | Fn+R: Reload Saved (Cyan x2)\n"
+    "[KEYBOARD LOCK] Fn+Del (or Custom Lock Key): Lock (3 LEDs flash; Type Password+Enter -> Green=Unlock, Red=Wrong)\n"
+    "[LOCK SETUP & WIPE] Fn+=: Record Password+Enter | Fn+-: Set Custom Lock Key | Hold Esc on USB plug-in: ISP Reflash & Wipe\n"
+    "[TEXT MACROS (10x96B)] Fn+Tab -> Press Key -> Type Text -> Fn+Tab: Record Macro (0 chars clears) | Fn+<Key>: Send Text\n"
     "[TYPE-OUT REPORTS] Fn+P or Fn+PrtSc: Type Live Config | Fn+H or Fn+G: Type Quick Guide (Esc cancels)\n"
-    "[MOUSE KEEP-AWAKE] Fn+M: Toggle Mouse Move | Fn+B: Toggle Boot Demo | Fn+D: Run Square Demo\n"
-    "[MOUSE TUNING] Fn+Up/Down: Range (2..500px) | Fn+[/]: Interval (5..300s) | Fn+,/.: LED Zone | Fn+/: LED Color\n"
-    "[NUMLOCK KEEP-AWAKE] Fn+N: Toggle NumLock Flash | Fn+T: Test Flash | Fn+;/': Interval | Fn+K/L: Zone | Fn+O: Color\n"
-    "[RGB MODES] Fn+ScrLk: Cycle Mode | Fn+1..5: Wave/Static/Breathe/Spectrum/Custom | Fn+0: Off | Fn+Ins: Color\n"
-    "[RGB TUNING] Fn+PgUp/PgDn: Brightness | Fn+Left/Right: Speed | Fn+Pause: Mute | Fn+Z/X/C: Custom Zone Prev/Next/Color\n"
-    "[LOCKS & RESET] Fn+Win: WinLock | Fn+W: WASD-Swap | Fn+Esc: Reset Defaults (then Fn+S to save)\n"
-    "[BOOTLOADER] Fn+Backspace+Esc (or hold Esc while plugging USB): Enter ISP Flash Mode\n"
-    "[WEB / UI / CLI] Open readme.html, run python3 gui/chimera_km7_ui.py, or chimera-km7-ctl\n"
+    "[MOUSE KEEP-AWAKE] Fn+M: Toggle | Fn+B: Boot Demo | Fn+D: Square Demo | Fn+Up/Down: Range | Fn+[/]: Interval | Fn+,/./ /: LED\n"
+    "[NUMLOCK KEEP-AWAKE] Fn+N: Toggle | Fn+T: Test Flash | Fn+;/': Interval | Fn+K/L/O: Zone & Color\n"
+    "[RGB] Fn+ScrLk: Mode | Fn+1..5/0: Wave/Static/Breathe/Spectrum/Custom/Off | Fn+Ins: Color | Fn+PgUp/PgDn: Bright | Fn+Z/X/C: Zone\n"
+    "[SYSTEM] Fn+Win: WinLock | Fn+W: WASD-Swap | Fn+Esc: Factory Defaults | Fn+Bksp+Esc: Enter ISP Mode\n"
     "=== END QUICK GUIDE ===\n";
 
-static void send_typer_key(uint8_t mod, uint8_t kc)
+static uint8_t send_typer_key(uint8_t mod, uint8_t kc)
 {
     uint8_t i;
     if (!g_usb_configured) {
-        return;
+        return 1u;
     }
     if (g_usb_boot_protocol) {
         for (i = 0u; i < 8u; i++) {
@@ -64,87 +87,45 @@ static void send_typer_key(uint8_t mod, uint8_t kc)
         }
         s_typer_boot[0] = mod;
         s_typer_boot[2] = kc;
-        usb_send_boot_kbd(s_typer_boot);
-    } else {
-        s_typer_nkro[0] = REPORT_ID_NKRO;
-        s_typer_nkro[1] = mod;
-        for (i = 2u; i < 22u; i++) {
-            s_typer_nkro[i] = 0u;
-        }
-        if (kc != 0u && kc <= 0x9Fu) {
-            s_typer_nkro[(uint8_t)(2u + (kc >> 3))] |= (uint8_t)(1u << (kc & 7u));
-        }
-        usb_send_ep2_report(s_typer_nkro, 22u);
+        return usb_try_send_boot_kbd(s_typer_boot);
     }
+    s_typer_nkro[0] = REPORT_ID_NKRO;
+    s_typer_nkro[1] = mod;
+    for (i = 2u; i < 22u; i++) {
+        s_typer_nkro[i] = 0u;
+    }
+    if (kc != 0u && kc <= 0x9Fu) {
+        s_typer_nkro[(uint8_t)(2u + (kc >> 3))] |= (uint8_t)(1u << (kc & 7u));
+    }
+    return usb_try_send_ep2_report(s_typer_nkro, 22u);
 }
 
-/* Convert printable ASCII + '\n' to US QWERTY (mod, hid_keycode) with Caps Lock compensation */
-static uint8_t ascii_to_hid(uint8_t ch, uint8_t *mod_out, uint8_t *kc_out)
+static uint8_t ascii_to_hid_fast(uint8_t ch, __data uint8_t *mod_out, __data uint8_t *kc_out)
 {
-    uint8_t mod = 0u;
-    uint8_t kc  = 0u;
-    uint8_t is_alpha = 0u;
-
-    if (ch >= (uint8_t)'a' && ch <= (uint8_t)'z') {
-        kc = (uint8_t)(0x04u + (ch - (uint8_t)'a'));
-        is_alpha = 1u;
-    } else if (ch >= (uint8_t)'A' && ch <= (uint8_t)'Z') {
-        mod = 0x02u; /* Left Shift */
-        kc  = (uint8_t)(0x04u + (ch - (uint8_t)'A'));
-        is_alpha = 1u;
-    } else if (ch >= (uint8_t)'1' && ch <= (uint8_t)'9') {
-        kc = (uint8_t)(0x1Eu + (ch - (uint8_t)'1'));
-    } else if (ch == (uint8_t)'0') {
-        kc = 0x27u;
-    } else {
-        switch (ch) {
-        case '\n': kc = 0x28u; break;
-        case ' ':  kc = 0x2Cu; break;
-        case '!':  mod = 0x02u; kc = 0x1Eu; break;
-        case '@':  mod = 0x02u; kc = 0x1Fu; break;
-        case '#':  mod = 0x02u; kc = 0x20u; break;
-        case '$':  mod = 0x02u; kc = 0x21u; break;
-        case '%':  mod = 0x02u; kc = 0x22u; break;
-        case '^':  mod = 0x02u; kc = 0x23u; break;
-        case '&':  mod = 0x02u; kc = 0x24u; break;
-        case '*':  mod = 0x02u; kc = 0x25u; break;
-        case '(':  mod = 0x02u; kc = 0x26u; break;
-        case ')':  mod = 0x02u; kc = 0x27u; break;
-        case '-':  kc = 0x2Du; break;
-        case '_':  mod = 0x02u; kc = 0x2Du; break;
-        case '=':  kc = 0x2Eu; break;
-        case '+':  mod = 0x02u; kc = 0x2Eu; break;
-        case '[':  kc = 0x2Fu; break;
-        case '{':  mod = 0x02u; kc = 0x2Fu; break;
-        case ']':  kc = 0x30u; break;
-        case '}':  mod = 0x02u; kc = 0x30u; break;
-        case '\\': kc = 0x31u; break;
-        case '|':  mod = 0x02u; kc = 0x31u; break;
-        case ';':  kc = 0x33u; break;
-        case ':':  mod = 0x02u; kc = 0x33u; break;
-        case '\'': kc = 0x34u; break;
-        case '"':  mod = 0x02u; kc = 0x34u; break;
-        case '`':  kc = 0x35u; break;
-        case '~':  mod = 0x02u; kc = 0x35u; break;
-        case ',':  kc = 0x36u; break;
-        case '<':  mod = 0x02u; kc = 0x36u; break;
-        case '.':  kc = 0x37u; break;
-        case '>':  mod = 0x02u; kc = 0x37u; break;
-        case '/':  kc = 0x38u; break;
-        case '?':  mod = 0x02u; kc = 0x38u; break;
-        default:   return 0u;
-        }
+    uint8_t entry, mod;
+    if (ch == (uint8_t)'\n') {
+        *mod_out = 0u;
+        *kc_out  = 0x28u;
+        return 1u;
     }
-
-    if (is_alpha && (g_usb_leds & 0x02u)) {
-        mod ^= 0x02u; /* Invert Shift when host Caps Lock is active */
+    if (ch == (uint8_t)'\t') {
+        *mod_out = 0u;
+        *kc_out  = 0x2Bu;
+        return 1u;
+    }
+    if (ch < 0x20u || ch > 0x7Eu) {
+        return 0u;
+    }
+    entry = k_ascii_hid[ch - 0x20u];
+    mod   = (entry & SH) ? 0x02u : 0x00u;
+    if ((entry & AL) && (g_usb_leds & 0x02u)) {
+        mod ^= 0x02u;
     }
     *mod_out = mod;
-    *kc_out  = kc;
+    *kc_out  = (uint8_t)(entry & 0x3Fu);
     return 1u;
 }
 
-/* Tiny zero-printf XDATA buffer formatting helpers */
 static void buf_putc(char c)
 {
     if (s_buf_len < (TYPER_CFG_BUF_SIZE - 1u)) {
@@ -161,16 +142,12 @@ static void buf_puts_rom(const __code char *s)
 
 static void buf_put_onoff(uint8_t v)
 {
-    if (v) {
-        buf_puts_rom("ON");
-    } else {
-        buf_puts_rom("OFF");
-    }
+    buf_puts_rom(v ? "ON" : "OFF");
 }
 
 static void buf_put_u16(uint16_t v)
 {
-    char digits[5];
+    static __xdata char digits[5];
     uint8_t n = 0u;
     if (v == 0u) {
         buf_putc('0');
@@ -203,24 +180,22 @@ static void buf_put_rgb_hex(uint8_t r, uint8_t g, uint8_t b)
 
 static void format_live_config(void)
 {
-    uint8_t remaps;
-    uint8_t s;
+    static const __code char * const __code k_modes[6] = {
+        "off", "wave", "static", "breathe", "spectrum", "custom"
+    };
+    uint8_t remaps, macros, s;
     s_buf_len = 0u;
 
-    buf_puts_rom("=== CHIMERA KM7 GPLv3 LIVE CONFIG (FW v2.3) ===\n");
-    buf_puts_rom("[REPO] https://github.com/siujacky/chimera_km7_gpl_firmware\n");
-
-    buf_puts_rom("[EEPROM] Status=");
+    buf_puts_rom("=== CHIMERA KM7 GPLv3 LIVE CONFIG (FW v2.4 | 1000Hz EAGER) ===\n");
+    buf_puts_rom("[EEPROM] ");
     if (g_nvm_dirty) {
-        buf_puts_rom("UNSAVED (Press Fn+S to save, Fn+R to reload)");
-    } else if (g_nvm_save_gen == 0u) {
-        buf_puts_rom("FACTORY_DEFAULT (Press Fn+S to save)");
+        buf_puts_rom("UNSAVED (Fn+S to save)");
     } else {
-        buf_puts_rom("SAVED");
+        buf_puts_rom(g_nvm_save_gen ? "SAVED" : "DEFAULT");
     }
-    buf_puts_rom(" | SaveCount=");
+    buf_puts_rom(" | Saves=");
     buf_put_u16(g_nvm_save_gen);
-    buf_puts_rom(" | JournalSlot=");
+    buf_puts_rom(" | Slot=");
     if (g_nvm_active_slot == 0xFFu) {
         buf_puts_rom("none\n");
     } else {
@@ -229,86 +204,85 @@ static void format_live_config(void)
     }
 
     buf_puts_rom("[RGB] Mode=");
-    switch (g_rgb_cfg.mode) {
-    case RGB_MODE_OFF:      buf_puts_rom("off"); break;
-    case RGB_MODE_WAVE:     buf_puts_rom("wave"); break;
-    case RGB_MODE_STATIC:   buf_puts_rom("static"); break;
-    case RGB_MODE_BREATHE:  buf_puts_rom("breathe"); break;
-    case RGB_MODE_SPECTRUM: buf_puts_rom("spectrum"); break;
-    default:                buf_puts_rom("custom"); break;
-    }
-    buf_puts_rom(" | Bright=");
+    buf_puts_rom(k_modes[(g_rgb_cfg.mode < 6u) ? g_rgb_cfg.mode : 5u]);
+    buf_puts_rom(" | Br=");
     buf_put_u16(g_rgb_cfg.brightness);
-    buf_puts_rom("/4 | Speed=");
+    buf_puts_rom("/4 | Spd=");
     buf_put_u16(g_rgb_cfg.speed);
-    buf_puts_rom("/4 | StaticColor=");
+    buf_puts_rom("/4 | Color=");
     buf_put_rgb_hex(g_rgb_cfg.static_r, g_rgb_cfg.static_g, g_rgb_cfg.static_b);
     buf_puts_rom(" | Mute=");
     buf_put_onoff(g_rgb_cfg.muted);
-    buf_puts_rom(" | EditZone=Z");
-    buf_put_u16(g_rgb_edit_zone);
     buf_putc('\n');
 
-    buf_puts_rom("[LOCKS] WinLock=");
+    buf_puts_rom("[SECURITY] Password=");
+    if (g_sec_pwd_len > 0u) {
+        buf_puts_rom("SET(");
+        buf_put_u16(g_sec_pwd_len);
+        buf_puts_rom(" keys)");
+    } else {
+        buf_puts_rom("NONE");
+    }
+    buf_puts_rom(" | LockKey=");
+    if (g_sec_lock_slot == SECURITY_SLOT_NONE) {
+        buf_puts_rom("Fn+Del");
+    } else {
+        if (g_sec_lock_use_fn) {
+            buf_puts_rom("Fn+");
+        }
+        buf_putc('S');
+        buf_put_u16(g_sec_lock_slot);
+    }
+    buf_puts_rom(" | WinLock=");
     buf_put_onoff((uint8_t)(g_status_flags & STATUS_FLAG_WIN_LOCK));
-    buf_puts_rom(" | WASD-Swap=");
+    buf_puts_rom(" | WASD=");
     buf_put_onoff((uint8_t)(g_status_flags & STATUS_FLAG_WASD_SWAP));
     buf_putc('\n');
 
-    buf_puts_rom("[MOUSE] KeepAwake=");
+    macros = macro_count_used();
+    buf_puts_rom("[MACROS] Active=");
+    buf_put_u16(macros);
+    buf_puts_rom("/10");
+    if (macros > 0u) {
+        buf_puts_rom(" (");
+        for (s = 0u; s < MACRO_SLOTS; s++) {
+            if (g_macros[s].trigger_kc != 0u && g_macros[s].len > 0u) {
+                buf_puts_rom(" M");
+                buf_put_u16((uint16_t)(s + 1u));
+                buf_puts_rom(":0x");
+                buf_put_hex8(g_macros[s].trigger_kc);
+                buf_putc('[');
+                buf_put_u16(g_macros[s].len);
+                buf_putc('B');
+                buf_putc(']');
+            }
+        }
+        buf_puts_rom(" )");
+    }
+    buf_putc('\n');
+
+    buf_puts_rom("[MOUSE] ");
     buf_put_onoff((uint8_t)(g_ka_cfg.flags & KA_FLAG_MOUSE_EN));
     buf_puts_rom(" | BootDemo=");
     buf_put_onoff((uint8_t)(g_ka_cfg.flags & KA_FLAG_BOOT_DEMO));
-    buf_puts_rom(" | Every=");
+    buf_puts_rom(" | ");
     buf_put_u16(g_ka_cfg.mouse_interval_sec);
-    buf_puts_rom("s | Range=");
+    buf_puts_rom("s | ");
     buf_put_u16(g_ka_cfg.mouse_step_px);
-    buf_puts_rom("px | LED=Z");
+    buf_puts_rom("px | Z");
     buf_put_u16(g_ka_cfg.mouse_led_zone);
-    buf_putc(' ');
-    buf_put_rgb_hex(g_ka_cfg.mouse_led_r, g_ka_cfg.mouse_led_g, g_ka_cfg.mouse_led_b);
-    buf_puts_rom(" | NextIn=");
-    buf_put_u16(g_ka_mouse_cd_sec);
-    buf_puts_rom("s\n");
-
-    buf_puts_rom("[NUMLOCK] KeepAwake=");
+    buf_puts_rom(" | [NUMLOCK] ");
     buf_put_onoff((uint8_t)(g_ka_cfg.flags & KA_FLAG_NUMLOCK_EN));
-    buf_puts_rom(" | Every=");
+    buf_puts_rom(" | ");
     buf_put_u16(g_ka_cfg.numlock_interval_sec);
-    buf_puts_rom("s | LED=Z");
+    buf_puts_rom("s | Z");
     buf_put_u16(g_ka_cfg.numlock_led_zone);
-    buf_putc(' ');
-    buf_put_rgb_hex(g_ka_cfg.numlock_led_r, g_ka_cfg.numlock_led_g, g_ka_cfg.numlock_led_b);
-    buf_puts_rom(" | NextIn=");
-    buf_put_u16(g_ka_numlock_cd_sec);
-    buf_puts_rom("s\n");
+    buf_putc('\n');
 
     remaps = keymap_count_custom_slots();
     buf_puts_rom("[KEYMAP] CustomSlots=");
     buf_put_u16(remaps);
-    if (remaps > 0u) {
-        uint8_t shown = 0u;
-        buf_puts_rom(" (");
-        for (s = 0u; s < CHIMERA_KEYMAP_SLOTS && shown < 6u; s++) {
-            if (keymap_is_slot_custom(s)) {
-                if (shown > 0u) {
-                    buf_putc(' ');
-                }
-                buf_putc('S');
-                buf_put_u16(s);
-                buf_puts_rom(":0x");
-                buf_put_hex8(g_keymap[s][2] ? g_keymap[s][2] : g_keymap[s][1]);
-                shown++;
-            }
-        }
-        if (remaps > shown) {
-            buf_puts_rom(" ...");
-        }
-        buf_putc(')');
-    }
-    buf_putc('\n');
-
-    buf_puts_rom("=== END CONFIG (Fn+H: Quick Guide | Fn+S: Save to EEPROM) ===\n");
+    buf_puts_rom(" | === END CONFIG (Fn+H: Quick Guide | Fn+S: Save) ===\n");
     s_cfg_buf[s_buf_len] = 0u;
 }
 
@@ -325,7 +299,7 @@ void typer_abort(void)
 {
     if (s_state != TYPER_IDLE) {
         s_state = TYPER_IDLE;
-        send_typer_key(0u, 0u);
+        usb_release_all_hid();
     }
 }
 
@@ -334,14 +308,27 @@ uint8_t typer_is_active(void)
     return (s_state != TYPER_IDLE) ? 1u : 0u;
 }
 
-uint8_t typer_is_streaming(void)
+void typer_start_xdata(const __xdata uint8_t *buf, uint16_t len)
 {
-    return (s_state == TYPER_PRESS || s_state == TYPER_RELEASE) ? 1u : 0u;
+    if (!g_usb_configured || g_kbd_locked || len == 0u) {
+        return;
+    }
+    if (s_state != TYPER_IDLE) {
+        typer_abort();
+        return;
+    }
+    s_from_xdata = 1u;
+    s_ram_ptr    = buf;
+    s_buf_idx    = 0u;
+    s_buf_len    = len;
+    s_phase_ms   = 0u;
+    s_state      = TYPER_WAIT_RELEASE;
+    usb_release_all_hid();
 }
 
 void typer_start_config(void)
 {
-    if (!g_usb_configured) {
+    if (!g_usb_configured || g_kbd_locked) {
         return;
     }
     if (s_state != TYPER_IDLE) {
@@ -349,16 +336,12 @@ void typer_start_config(void)
         return;
     }
     format_live_config();
-    s_from_xdata = 1u;
-    s_buf_idx    = 0u;
-    s_phase_ms   = 0u;
-    s_state      = TYPER_WAIT_RELEASE;
-    send_typer_key(0u, 0u);
+    typer_start_xdata(s_cfg_buf, s_buf_len);
 }
 
 void typer_start_guide(void)
 {
-    if (!g_usb_configured) {
+    if (!g_usb_configured || g_kbd_locked) {
         return;
     }
     if (s_state != TYPER_IDLE) {
@@ -370,7 +353,7 @@ void typer_start_guide(void)
     s_buf_idx    = 0u;
     s_phase_ms   = 0u;
     s_state      = TYPER_WAIT_RELEASE;
-    send_typer_key(0u, 0u);
+    usb_release_all_hid();
 }
 
 static uint8_t fetch_next_char(void)
@@ -379,15 +362,12 @@ static uint8_t fetch_next_char(void)
         if (s_buf_idx >= s_buf_len) {
             return 0u;
         }
-        return s_cfg_buf[s_buf_idx++];
-    } else {
-        uint8_t c = s_rom_ptr[s_buf_idx];
-        if (c == 0u) {
-            return 0u;
-        }
-        s_buf_idx++;
-        return c;
+        return s_ram_ptr[s_buf_idx++];
     }
+    if (s_rom_ptr[s_buf_idx] == 0u) {
+        return 0u;
+    }
+    return s_rom_ptr[s_buf_idx++];
 }
 
 void typer_tick_1ms(uint8_t any_key_down, uint8_t esc_down)
@@ -395,7 +375,7 @@ void typer_tick_1ms(uint8_t any_key_down, uint8_t esc_down)
     if (s_state == TYPER_IDLE) {
         return;
     }
-    if (esc_down) {
+    if (esc_down || g_kbd_locked) {
         typer_abort();
         return;
     }
@@ -403,7 +383,7 @@ void typer_tick_1ms(uint8_t any_key_down, uint8_t esc_down)
     if (s_state == TYPER_WAIT_RELEASE) {
         if (!any_key_down) {
             s_phase_ms++;
-            if (s_phase_ms >= 35u) {
+            if (s_phase_ms >= 25u) {
                 s_phase_ms = 0u;
                 s_state    = TYPER_RELEASE;
                 s_cur_char = 0u;
@@ -416,21 +396,22 @@ void typer_tick_1ms(uint8_t any_key_down, uint8_t esc_down)
 
     if (s_state == TYPER_PRESS) {
         s_phase_ms++;
-        if (s_phase_ms >= 3u) {
-            send_typer_key(0u, 0u);
-            s_phase_ms = 0u;
-            s_state    = TYPER_RELEASE;
+        if (s_phase_ms >= 2u) {
+            if (send_typer_key(0u, 0u)) {
+                s_phase_ms = 0u;
+                s_state    = TYPER_RELEASE;
+            }
         }
         return;
     }
 
     if (s_state == TYPER_RELEASE) {
-        uint8_t wait_target = (s_cur_char == (uint8_t)'\n') ? 10u : 3u;
+        uint8_t wait_target = (s_cur_char == (uint8_t)'\n') ? 8u : 2u;
         s_phase_ms++;
         if (s_phase_ms >= wait_target) {
-            uint8_t mod = 0u, kc = 0u;
+            __data uint8_t mod = 0u;
+            __data uint8_t kc  = 0u;
             uint8_t ch;
-            s_phase_ms = 0u;
 
             while (1) {
                 ch = fetch_next_char();
@@ -439,10 +420,15 @@ void typer_tick_1ms(uint8_t any_key_down, uint8_t esc_down)
                     send_typer_key(0u, 0u);
                     return;
                 }
-                if (ascii_to_hid(ch, &mod, &kc)) {
-                    s_cur_char = ch;
-                    send_typer_key(mod, kc);
-                    s_state = TYPER_PRESS;
+                if (ascii_to_hid_fast(ch, &mod, &kc)) {
+                    if (send_typer_key(mod, kc)) {
+                        s_cur_char = ch;
+                        s_phase_ms = 0u;
+                        s_state    = TYPER_PRESS;
+                    } else {
+                        /* Endpoint busy on this 1ms frame: rewind 1 byte and retry next 1ms tick */
+                        s_buf_idx--;
+                    }
                     return;
                 }
             }

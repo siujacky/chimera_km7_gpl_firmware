@@ -215,6 +215,10 @@ static __xdata __at(0x1180) volatile uint8_t EP2_IN_BUF[EP2_BUF_SIZE];
 #define SH68F903A_ISP_KEY_B       0xA5u
 
 /* Persistent Flash / EEPROM Sectors (512-byte SSP erase blocks, strictly < 0x6E00) */
+#define FLASH_MACRO_SECTOR_0      0x31u   /* 0x6200..0x63FF (5 x 100B Text Macros 0..4) */
+#define FLASH_MACRO_ADDR_0        0x6200u
+#define FLASH_MACRO_SECTOR_1      0x32u   /* 0x6400..0x65FF (5 x 100B Text Macros 5..9) */
+#define FLASH_MACRO_ADDR_1        0x6400u
 #define FLASH_JOURNAL_SECTOR_0    0x33u   /* 0x6600..0x67FF (16 x 32B wear-leveled slots) */
 #define FLASH_JOURNAL_SECTOR_1    0x34u   /* 0x6800..0x69FF (16 x 32B wear-leveled slots) */
 #define FLASH_JOURNAL_ADDR        0x6600u
@@ -222,8 +226,9 @@ static __xdata __at(0x1180) volatile uint8_t EP2_IN_BUF[EP2_BUF_SIZE];
 #define FLASH_JOURNAL_SLOT_SIZE   32u
 #define FLASH_KEYMAP_SECTOR       0x35u   /* 0x6A00..0x6BFF (126-slot live keymap) */
 #define FLASH_KEYMAP_ADDR         0x6A00u
-#define FLASH_RGB_SECTOR          0x36u   /* 0x6C00..0x6DFF (24-zone custom RGB palette) */
+#define FLASH_RGB_SECTOR          0x36u   /* 0x6C00..0x6DFF (24-zone custom RGB + Password Vault) */
 #define FLASH_RGB_ADDR            0x6C00u
+#define FLASH_PWD_ADDR            0x6C80u
 
 static inline void wdt_kick(void)
 {
