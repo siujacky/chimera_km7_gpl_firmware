@@ -875,7 +875,7 @@ void main(void)
                 keepawake_on_cfg_updated();
                 nvm_mark_dirty((uint8_t)(NVM_DIRTY_SETTINGS | NVM_DIRTY_ZONES |
                                          NVM_DIRTY_KEYMAP | NVM_DIRTY_MACROS | NVM_DIRTY_PASSWORD));
-                rgb_flash_banner(255u, 160u, 0u, 2u);
+                rgb_banner(RGB_BAN(RGB_BAN_AMBER, 2u));
                 if (op == 3u) {
                     nvm_save_all();
                 }

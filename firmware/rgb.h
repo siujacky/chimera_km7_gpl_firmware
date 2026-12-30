@@ -54,9 +54,21 @@ void rgb_save_custom_zones_to_flash(void);
 void rgb_load_preset(uint8_t idx);
 void rgb_set_zone_from_globals(uint8_t z);
 
-/* Visual feedback overlays */
-void rgb_preview_zone(uint8_t zone, uint8_t r, uint8_t g, uint8_t b);
-void rgb_flash_banner(uint8_t r, uint8_t g, uint8_t b, uint8_t blinks);
+/* Visual feedback overlays (1-arg register calls -> zero DSEG _PARM spill!) */
+#define RGB_BAN_GREEN   0u
+#define RGB_BAN_RED     1u
+#define RGB_BAN_AMBER   2u
+#define RGB_BAN_CYAN    3u
+#define RGB_BAN_PURPLE  4u
+#define RGB_BAN(col, blinks) ((uint8_t)(((uint8_t)(blinks) << 4) | (uint8_t)(col)))
+
+void rgb_preview_zone_g(uint8_t zone);
+void rgb_banner(uint8_t code);
+
+#define rgb_preview_zone(z, r, g, b) do { \
+    g_rgb_r = (r); g_rgb_g = (g); g_rgb_b = (b); \
+    rgb_preview_zone_g(z); \
+} while (0)
 
 /* Onboard keyboard RGB controls */
 void rgb_cycle_mode(void);

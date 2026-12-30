@@ -128,6 +128,13 @@ void keepawake_init(void)
     keepawake_reset_defaults();
 }
 
+static void set_cd_atomic(__xdata uint16_t *dst, uint16_t val)
+{
+    __bit saved_ea = EA;
+    EA   = 0;
+    *dst = val;
+    EA   = saved_ea;
+}
 static void preview_ka_zone(uint8_t is_numlock)
 {
     if (is_numlock) {
@@ -388,16 +395,12 @@ void keepawake_tick_1ms(void)
 
     s_ms_counter++;
     if (s_ms_counter >= 1000u) {
-        __bit saved_ea;
-        uint16_t next_cd;
         s_ms_counter = 0u;
         if ((g_ka_cfg.flags & KA_FLAG_MOUSE_EN) && g_usb_configured) {
             if (g_ka_mouse_cd_sec > 1u) {
-                next_cd = (uint16_t)(g_ka_mouse_cd_sec - 1u);
-                saved_ea = EA; EA = 0; g_ka_mouse_cd_sec = next_cd; EA = saved_ea;
+                set_cd_atomic(&g_ka_mouse_cd_sec, (uint16_t)(g_ka_mouse_cd_sec - 1u));
             } else {
-                next_cd = g_ka_cfg.mouse_interval_sec;
-                saved_ea = EA; EA = 0; g_ka_mouse_cd_sec = next_cd; EA = saved_ea;
+                set_cd_atomic(&g_ka_mouse_cd_sec, g_ka_cfg.mouse_interval_sec);
                 if (!s_demo_active && !s_mpulse_active) {
                     keepawake_start_mouse_pulse();
                 }
@@ -405,11 +408,9 @@ void keepawake_tick_1ms(void)
         }
         if ((g_ka_cfg.flags & KA_FLAG_NUMLOCK_EN) && g_usb_configured && !typer_is_active()) {
             if (g_ka_numlock_cd_sec > 1u) {
-                next_cd = (uint16_t)(g_ka_numlock_cd_sec - 1u);
-                saved_ea = EA; EA = 0; g_ka_numlock_cd_sec = next_cd; EA = saved_ea;
+                set_cd_atomic(&g_ka_numlock_cd_sec, (uint16_t)(g_ka_numlock_cd_sec - 1u));
             } else {
-                next_cd = g_ka_cfg.numlock_interval_sec;
-                saved_ea = EA; EA = 0; g_ka_numlock_cd_sec = next_cd; EA = saved_ea;
+                set_cd_atomic(&g_ka_numlock_cd_sec, g_ka_cfg.numlock_interval_sec);
                 keepawake_start_numlock_pulse();
             }
         }

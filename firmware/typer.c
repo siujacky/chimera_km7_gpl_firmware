@@ -62,18 +62,17 @@ static const __code uint8_t k_ascii_hid[95] = {
 
 /* Complete Quick Guide in Code Flash ROM (every v2.4.1 shortcut + Esc ISP recovery) */
 static const __code char k_quick_guide[] =
-    "=== CHIMERA KM7 GPLv3 QUICK GUIDE (FW v2.4.1 | 1000Hz EAGER) ===\n"
+    "=== CHIMERA KM7 GPLv3 QUICK GUIDE (v2.4.1 | 1000Hz) ===\n"
     "[REPO] https://github.com/siujacky/chimera_km7_gpl_firmware\n"
-    "[EEPROM] Fn+S: Save All (Green x2) | Fn+R: Reload Saved (Cyan x2) | Fn+Esc: RAM Defaults\n"
-    "[LOCK] Fn+Del or LockKey: Lock (3 LEDs flash; Type Pwd+Enter -> Green=Unlock, Red=Wrong)\n"
-    "[LOCK SETUP] Fn+=: Record Pwd+Enter | Fn+-: Set LockKey | Hold Esc on USB plug-in: ISP Wipe\n"
-    "[MACROS 10x96B] Fn+Tab -> Key -> Text -> Fn+Tab: Record (0B clears) | Fn+<Key>: Type Text\n"
-    "[REPORTS] Fn+P / Fn+PrtSc: Type Live Config | Fn+H / Fn+G: Type Quick Guide (Esc cancels)\n"
-    "[MOUSE KA] Fn+M: On/Off | Fn+B: BootDemo | Fn+D: Demo | Fn+Up/Dn: Range | Fn+[/]: Sec | Fn+,/./ /: LED\n"
-    "[NUMLOCK KA] Fn+N: On/Off | Fn+T: Test | Fn+;/': Sec | Fn+K/L/O: Zone & Color\n"
-    "[RGB] Fn+ScrLk: Mode | Fn+1..5/0: Wave/Static/Breathe/Spec/Custom/Off | Fn+Ins: Color | Fn+PgUp/Dn: Bri | Fn+Z/X/C: Zone\n"
-    "[SYSTEM] Fn+Win: WinLock | Fn+W: WASD-Swap | Fn+Bksp+Esc: Enter ISP Bootloader (0603:1020)\n"
-    "=== END QUICK GUIDE ===\n";
+    "[EEPROM] Fn+S:Save(Grn) | Fn+R:Reload(Cyan) | Fn+Esc:RAM Reset\n"
+    "[LOCK] Fn+Del/LockKey:Lock (3 LEDs flash; Pwd+Enter: Grn=OK, Red=Err)\n"
+    "[LOCK SET] Fn+=:SetPwd+Enter | Fn+-:SetLockKey | Esc on USB plug:ISP Wipe\n"
+    "[MACROS 10x96B] Fn+Tab->Key->Text->Fn+Tab:Rec(0B=Clr) | Fn+Key:Play\n"
+    "[REPORTS] Fn+P/PrtSc:Type Config | Fn+H/G:Quick Guide (Esc cancels)\n"
+    "[MOUSE KA] Fn+M:On/Off Fn+B:BootDemo Fn+D:Demo Fn+Up/Dn:Px Fn+[/]:Sec Fn+,/.//:LED\n"
+    "[NUMLOCK KA] Fn+N:On/Off Fn+T:Test Fn+;/':Sec Fn+K/L/O:LED\n"
+    "[RGB] Fn+ScrLk/1..5/0:Mode Fn+Ins:Col Fn+PgUp/Dn:Bri Fn+Z/X/C:Zone\n"
+    "[SYS] Fn+Win:WinLock | Fn+W:WASD | Fn+Bksp+Esc:ISP(0603:1020)\n";
 
 static uint8_t send_typer_key(uint8_t mod, uint8_t kc)
 {
@@ -145,6 +144,17 @@ static void buf_put_onoff(uint8_t v)
     buf_puts_rom(v ? "ON" : "OFF");
 }
 
+static void buf_put_u8(uint8_t v)
+{
+    uint8_t d = 0u, started = 0u;
+    while (v >= 100u) { v = (uint8_t)(v - 100u); d++; }
+    if (d) { buf_putc((char)('0' + d)); started = 1u; }
+    d = 0u;
+    while (v >= 10u)  { v = (uint8_t)(v - 10u);  d++; }
+    if (d || started) { buf_putc((char)('0' + d)); }
+    buf_putc((char)('0' + v));
+}
+
 static void buf_put_u16(uint16_t v)
 {
     static const __code uint16_t k_p10[4] = { 10000u, 1000u, 100u, 10u };
@@ -189,46 +199,38 @@ static void format_live_config(void)
     static const __code char * const __code k_modes[6] = {
         "off", "wave", "static", "breathe", "spectrum", "custom"
     };
-    uint8_t remaps, macros, s;
+    uint8_t macros, s;
     s_buf_len = 0u;
 
-    buf_puts_rom("=== CHIMERA KM7 GPLv3 LIVE CONFIG (FW v2.4.1 | 1000Hz EAGER) ===\n[EEPROM] ");
-    if (g_nvm_dirty) {
-        buf_puts_rom("UNSAVED (Fn+S to save)");
-    } else {
-        buf_puts_rom(g_nvm_save_gen ? "SAVED" : "DEFAULT");
-    }
+    buf_puts_rom("=== KM7 GPLv3 CONFIG (v2.4.1 | 1000Hz) ===\n[EEPROM] ");
+    buf_puts_rom(g_nvm_dirty ? "UNSAVED(Fn+S)" : (g_nvm_save_gen ? "SAVED" : "DEFAULT"));
     buf_puts_rom(" | Saves=");
-    buf_put_u16(g_nvm_save_gen);
+    buf_put_u8(g_nvm_save_gen);
     buf_puts_rom(" | Slot=");
     if (g_nvm_active_slot == 0xFFu) {
-        buf_puts_rom("none\n");
+        buf_puts_rom("none\n[RGB] Mode=");
     } else {
-        buf_put_u16(g_nvm_active_slot);
-        buf_puts_rom("/31\n");
+        buf_put_u8(g_nvm_active_slot);
+        buf_puts_rom("/31\n[RGB] Mode=");
     }
-
-    buf_puts_rom("[RGB] Mode=");
     buf_puts_rom(k_modes[(g_rgb_cfg.mode < 6u) ? g_rgb_cfg.mode : 5u]);
     buf_puts_rom(" | Br=");
-    buf_put_u16(g_rgb_cfg.brightness);
+    buf_putc((char)('0' + g_rgb_cfg.brightness));
     buf_puts_rom("/4 | Spd=");
-    buf_put_u16(g_rgb_cfg.speed);
-    buf_puts_rom("/4 | Color=");
+    buf_putc((char)('0' + g_rgb_cfg.speed));
+    buf_puts_rom("/4 | ");
     buf_put_rgb_hex(g_rgb_cfg.static_r, g_rgb_cfg.static_g, g_rgb_cfg.static_b);
     buf_puts_rom(" | Mute=");
     buf_put_onoff(g_rgb_cfg.muted);
-    buf_putc('\n');
 
-    buf_puts_rom("[SECURITY] Password=");
+    buf_puts_rom("\n[SECURITY] Pwd=");
     if (g_sec_pwd_len > 0u) {
-        buf_puts_rom("SET(");
-        buf_put_u16(g_sec_pwd_len);
-        buf_puts_rom(" keys)");
+        buf_put_u8(g_sec_pwd_len);
+        buf_puts_rom("keys");
     } else {
         buf_puts_rom("NONE");
     }
-    buf_puts_rom(" | LockKey=");
+    buf_puts_rom(" | Lock=");
     if (g_sec_lock_slot == SECURITY_SLOT_NONE) {
         buf_puts_rom("Fn+Del");
     } else {
@@ -236,58 +238,53 @@ static void format_live_config(void)
             buf_puts_rom("Fn+");
         }
         buf_putc('S');
-        buf_put_u16(g_sec_lock_slot);
+        buf_put_u8(g_sec_lock_slot);
     }
-    buf_puts_rom(" | WinLock=");
+    buf_puts_rom(" | WinLk=");
     buf_put_onoff((uint8_t)(g_status_flags & STATUS_FLAG_WIN_LOCK));
     buf_puts_rom(" | WASD=");
     buf_put_onoff((uint8_t)(g_status_flags & STATUS_FLAG_WASD_SWAP));
-    buf_putc('\n');
 
-    macros = macro_count_used();
-    buf_puts_rom("[MACROS] Active=");
-    buf_put_u16(macros);
+    macros = g_macro_used_count;
+    buf_puts_rom("\n[MACROS] ");
+    buf_put_u8(macros);
     buf_puts_rom("/10");
     if (macros > 0u) {
-        buf_puts_rom(" (");
-        for (s = 0u; s < MACRO_SLOTS; s++) {
-            if (g_macros[s].trigger_kc != 0u && g_macros[s].len > 0u) {
+        const __xdata macro_slot_t *ms = g_macros;
+        for (s = 1u; s <= MACRO_SLOTS; s++, ms++) {
+            if (ms->trigger_kc != 0u && ms->len > 0u) {
                 buf_puts_rom(" M");
-                buf_put_u16((uint16_t)(s + 1u));
-                buf_puts_rom(":0x");
-                buf_put_hex8(g_macros[s].trigger_kc);
+                buf_put_u8(s);
+                buf_putc(':');
+                buf_put_hex8(ms->trigger_kc);
                 buf_putc('[');
-                buf_put_u16(g_macros[s].len);
-                buf_puts_rom("B]");
+                buf_put_u8(ms->len);
+                buf_putc(']');
             }
         }
-        buf_puts_rom(" )");
     }
-    buf_putc('\n');
 
-    buf_puts_rom("[MOUSE] ");
+    buf_puts_rom("\n[MOUSE] ");
     buf_put_onoff((uint8_t)(g_ka_cfg.flags & KA_FLAG_MOUSE_EN));
-    buf_puts_rom(" | BootDemo=");
+    buf_puts_rom(" Boot=");
     buf_put_onoff((uint8_t)(g_ka_cfg.flags & KA_FLAG_BOOT_DEMO));
     buf_sep();
     buf_put_u16(g_ka_cfg.mouse_interval_sec);
     buf_putc('s');
     buf_sep();
     buf_put_u16(g_ka_cfg.mouse_step_px);
-    buf_puts_rom("px | Z");
-    buf_put_u16(g_ka_cfg.mouse_led_zone);
+    buf_puts_rom("px Z");
+    buf_put_u8(g_ka_cfg.mouse_led_zone);
     buf_puts_rom(" | [NUMLOCK] ");
     buf_put_onoff((uint8_t)(g_ka_cfg.flags & KA_FLAG_NUMLOCK_EN));
     buf_sep();
     buf_put_u16(g_ka_cfg.numlock_interval_sec);
-    buf_puts_rom("s | Z");
-    buf_put_u16(g_ka_cfg.numlock_led_zone);
-    buf_putc('\n');
+    buf_puts_rom("s Z");
+    buf_put_u8(g_ka_cfg.numlock_led_zone);
 
-    remaps = keymap_count_custom_slots();
-    buf_puts_rom("[KEYMAP] CustomSlots=");
-    buf_put_u16(remaps);
-    buf_puts_rom(" | === END CONFIG (Fn+H: Quick Guide | Fn+S: Save) ===\n");
+    buf_puts_rom("\n[KEYMAP] Custom=");
+    buf_put_u8(keymap_count_custom_slots());
+    buf_putc('\n');
     s_cfg_buf[s_buf_len] = 0u;
 }
 

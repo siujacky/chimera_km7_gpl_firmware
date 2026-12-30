@@ -70,10 +70,11 @@ static uint8_t hid_key_to_ascii(uint8_t kc, uint8_t shift)
 
 static uint8_t calc_bank_checksum_ram(const __xdata uint8_t *raw, uint8_t base_slot)
 {
-    uint16_t i;
+    uint16_t rem = MACRO_BANK_BYTES;
+    uint8_t idx = 0u;
     uint8_t acc = (uint8_t)(0x4Du ^ base_slot);
-    for (i = 0u; i < MACRO_BANK_BYTES; i++) {
-        acc = (uint8_t)((acc + raw[i]) ^ (uint8_t)i);
+    while (rem--) {
+        acc = (uint8_t)((acc + *raw++) ^ idx++);
     }
     return acc;
 }
@@ -83,28 +84,35 @@ static void load_bank_from_flash(uint8_t bank)
     uint16_t flash_addr = bank ? FLASH_MACRO_ADDR_1 : FLASH_MACRO_ADDR_0;
     uint8_t  base_slot  = bank ? 5u : 0u;
     const __code uint8_t *p = (const __code uint8_t *)flash_addr;
+    const __code uint8_t *fp;
     __xdata uint8_t *dst = (__xdata uint8_t *)&g_macros[base_slot];
-    uint16_t i;
-    uint8_t s, acc;
+    uint16_t rem;
+    uint8_t s, idx = 0u, acc;
 
     if (p[0] != 0x4Du || p[1] != 0x35u || p[2] != base_slot) {
         return;
     }
     acc = (uint8_t)(0x4Du ^ base_slot);
-    for (i = 0u; i < MACRO_BANK_BYTES; i++) {
-        acc = (uint8_t)((acc + p[4u + i]) ^ (uint8_t)i);
+    fp  = p + 4;
+    rem = MACRO_BANK_BYTES;
+    while (rem--) {
+        acc = (uint8_t)((acc + *fp++) ^ idx++);
     }
     if (acc != p[3]) {
         return;
     }
-    for (i = 0u; i < MACRO_BANK_BYTES; i++) {
-        dst[i] = p[4u + i];
+    fp  = p + 4;
+    rem = MACRO_BANK_BYTES;
+    while (rem--) {
+        *dst++ = *fp++;
     }
-    for (s = 0u; s < 5u; s++) {
-        __xdata macro_slot_t *ms = &g_macros[(uint8_t)(base_slot + s)];
-        if (ms->len > MACRO_TEXT_MAX || ms->trigger_kc == 0u || MACRO_IS_RESERVED_KC(ms->trigger_kc)) {
-            ms->trigger_kc = 0u;
-            ms->len        = 0u;
+    {
+        __xdata macro_slot_t *ms = &g_macros[base_slot];
+        for (s = 0u; s < 5u; s++, ms++) {
+            if (ms->len > MACRO_TEXT_MAX || ms->trigger_kc == 0u || MACRO_IS_RESERVED_KC(ms->trigger_kc)) {
+                ms->trigger_kc = 0u;
+                ms->len        = 0u;
+            }
         }
     }
 }
@@ -117,7 +125,7 @@ static void save_bank_to_flash(uint8_t bank)
     const __code uint8_t *p = (const __code uint8_t *)flash_addr;
     const __xdata uint8_t *src = (const __xdata uint8_t *)&g_macros[base_slot];
     uint8_t chk = calc_bank_checksum_ram(src, base_slot);
-    uint16_t i;
+    uint16_t rem, waddr;
     uint8_t s;
     __xdata uint8_t diff = 0u;
     __xdata uint8_t all_empty = 1u;
@@ -136,8 +144,11 @@ static void save_bank_to_flash(uint8_t bank)
     if (p[0] != 0x4Du || p[1] != 0x35u || p[2] != base_slot || p[3] != chk) {
         diff = 1u;
     } else {
-        for (i = 0u; i < MACRO_BANK_BYTES; i++) {
-            if (p[4u + i] != src[i]) {
+        const __code uint8_t *fp = p + 4;
+        const __xdata uint8_t *sp = src;
+        rem = MACRO_BANK_BYTES;
+        while (rem--) {
+            if (*fp++ != *sp++) {
                 diff = 1u;
                 break;
             }
@@ -156,10 +167,14 @@ static void save_bank_to_flash(uint8_t bank)
     ssp_write_byte(flash_addr + 2u, base_slot);
     ssp_write_byte(flash_addr + 3u, chk);
 
-    for (i = 0u; i < MACRO_BANK_BYTES; i++) {
-        if (src[i] != 0u) {
-            ssp_write_byte((uint16_t)(flash_addr + 4u + i), src[i]);
+    waddr = (uint16_t)(flash_addr + 4u);
+    rem   = MACRO_BANK_BYTES;
+    while (rem--) {
+        uint8_t v = *src++;
+        if (v != 0u) {
+            ssp_write_byte(waddr, v);
         }
+        waddr++;
     }
 }
 
@@ -270,13 +285,13 @@ void macro_toggle_record(void)
         usb_release_all_hid();
         g_macro_rec_state = MACRO_REC_PICK_KEY;
         s_rec_len         = 0u;
-        rgb_flash_banner(255u, 200u, 0u, 1u); /* Gold = Press target key for Fn+Key macro */
+        rgb_banner(RGB_BAN(RGB_BAN_AMBER, 1u)); /* Gold = Press target key for Fn+Key macro */
         return;
     }
 
     if (g_macro_rec_state == MACRO_REC_PICK_KEY) {
         macro_cancel_record();
-        rgb_flash_banner(255u, 160u, 0u, 1u);
+        rgb_banner(RGB_BAN(RGB_BAN_AMBER, 1u));
         return;
     }
 
@@ -303,11 +318,7 @@ void macro_toggle_record(void)
         }
         macro_refresh_count();
         nvm_mark_dirty(NVM_DIRTY_MACROS);
-        if (s_rec_len == 0u) {
-            rgb_flash_banner(255u, 160u, 0u, 2u); /* Amber x2 = Macro cleared */
-        } else {
-            rgb_flash_banner(0u, 255u, 40u, 2u);  /* Green x2 = Macro recorded! (Fn+S saves) */
-        }
+        rgb_banner(s_rec_len ? RGB_BAN(RGB_BAN_GREEN, 2u) : RGB_BAN(RGB_BAN_AMBER, 2u));
     }
 }
 
@@ -325,7 +336,7 @@ void macro_on_rec_key(uint8_t kc, uint8_t mods_down, uint8_t fn_down)
     }
     if (kc == 0x29u) { /* Escape cancels recording */
         macro_cancel_record();
-        rgb_flash_banner(255u, 160u, 0u, 1u);
+        rgb_banner(RGB_BAN(RGB_BAN_AMBER, 1u));
         return;
     }
 
@@ -335,7 +346,7 @@ void macro_on_rec_key(uint8_t kc, uint8_t mods_down, uint8_t fn_down)
         if (kc == 0x2Bu || kc == 0x16u || kc == 0x15u ||
             kc == 0x4Cu || kc == 0x2Du || kc == 0x2Eu) {
             macro_cancel_record();
-            rgb_flash_banner(255u, 0u, 0u, 2u);
+            rgb_banner(RGB_BAN(RGB_BAN_RED, 2u));
             return;
         }
         for (s = 0u; s < MACRO_SLOTS; s++) {
@@ -350,14 +361,14 @@ void macro_on_rec_key(uint8_t kc, uint8_t mods_down, uint8_t fn_down)
         if (free_slot == 0xFFu) {
             /* All 10 slots already occupied by other keys */
             macro_cancel_record();
-            rgb_flash_banner(255u, 0u, 0u, 2u);
+            rgb_banner(RGB_BAN(RGB_BAN_RED, 2u));
             return;
         }
         s_rec_slot        = free_slot;
         s_rec_kc          = kc;
         s_rec_len         = 0u;
         g_macro_rec_state = MACRO_REC_TYPING;
-        rgb_flash_banner(0u, 220u, 255u, 1u); /* Cyan = Type macro text now, Fn+Tab to finish */
+        rgb_banner(RGB_BAN(RGB_BAN_CYAN, 1u)); /* Cyan = Type macro text now, Fn+Tab to finish */
         return;
     }
 
@@ -377,7 +388,7 @@ void macro_on_rec_key(uint8_t kc, uint8_t mods_down, uint8_t fn_down)
                 s_rec_buf[s_rec_len++] = ch;
                 rgb_preview_zone((uint8_t)(s_rec_len % CHIMERA_RGB_ZONES), 0u, 220u, 255u);
             } else {
-                rgb_flash_banner(255u, 0u, 0u, 1u); /* 96-char limit reached */
+                rgb_banner(RGB_BAN(RGB_BAN_RED, 1u)); /* 96-char limit reached */
             }
         }
     }

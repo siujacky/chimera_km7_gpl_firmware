@@ -59,10 +59,12 @@ static const __code uint8_t k_preset_rgb[RGB_PRESET_COLORS][3] = {
 
 void rgb_load_preset(uint8_t idx)
 {
-    uint8_t k = (uint8_t)(idx % RGB_PRESET_COLORS);
-    g_rgb_r = k_preset_rgb[k][0];
-    g_rgb_g = k_preset_rgb[k][1];
-    g_rgb_b = k_preset_rgb[k][2];
+    while (idx >= RGB_PRESET_COLORS) {
+        idx = (uint8_t)(idx - RGB_PRESET_COLORS);
+    }
+    g_rgb_r = k_preset_rgb[idx][0];
+    g_rgb_g = k_preset_rgb[idx][1];
+    g_rgb_b = k_preset_rgb[idx][2];
 }
 
 void rgb_set_zone_from_globals(uint8_t z)
@@ -176,45 +178,80 @@ void rgb_flush_if_dirty(void)
     }
 }
 
-void rgb_preview_zone(uint8_t zone, uint8_t r, uint8_t g, uint8_t b)
+void rgb_preview_zone_g(uint8_t zone)
 {
     if (zone >= CHIMERA_RGB_ZONES) {
         return;
     }
     s_prev_zone   = zone;
-    s_prev_r      = r;
-    s_prev_g      = g;
-    s_prev_b      = b;
+    s_prev_r      = g_rgb_r;
+    s_prev_g      = g_rgb_g;
+    s_prev_b      = g_rgb_b;
     s_prev_frames = 25u;
     s_dirty       = 1u;
 }
 
-void rgb_flash_banner(uint8_t r, uint8_t g, uint8_t b, uint8_t blinks)
+static const __code uint8_t k_ban_rgb[5][3] = {
+    {   0u, 255u,  50u }, /* RGB_BAN_GREEN  */
+    { 255u,   0u,   0u }, /* RGB_BAN_RED    */
+    { 255u, 170u,   0u }, /* RGB_BAN_AMBER  */
+    {   0u, 220u, 255u }, /* RGB_BAN_CYAN   */
+    { 180u,   0u, 255u }, /* RGB_BAN_PURPLE */
+};
+
+void rgb_banner(uint8_t code)
 {
-    s_ban_r      = r;
-    s_ban_g      = g;
-    s_ban_b      = b;
+    uint8_t col = (uint8_t)(code & 0x0Fu);
+    if (col >= 5u) {
+        col = 0u;
+    }
+    s_ban_r      = k_ban_rgb[col][0];
+    s_ban_g      = k_ban_rgb[col][1];
+    s_ban_b      = k_ban_rgb[col][2];
     s_ban_frames = 0u;
-    s_ban_total  = (uint8_t)(blinks * 10u);
+    s_ban_total  = (uint8_t)((code >> 4) * 10u);
     s_dirty      = 1u;
 }
 
-static void fill_all_zones(uint8_t r, uint8_t g, uint8_t b)
+static void fill_zones_from_globals(void)
 {
     uint8_t i;
     for (i = 0u; i < CHIMERA_RGB_ZONES; i++) {
-        g_zone_r[i] = r;
-        g_zone_g[i] = g;
-        g_zone_b[i] = b;
+        g_zone_r[i] = g_rgb_r;
+        g_zone_g[i] = g_rgb_g;
+        g_zone_b[i] = g_rgb_b;
     }
+}
+
+static void clear_all_zones(void)
+{
+    g_rgb_r = 0u;
+    g_rgb_g = 0u;
+    g_rgb_b = 0u;
+    fill_zones_from_globals();
+}
+
+static uint8_t mul8_hi(uint8_t a, uint8_t b)
+{
+    return (uint8_t)(((uint16_t)a * (uint16_t)b) >> 8);
 }
 
 static void rgb_apply_feedback_overlays(void)
 {
     uint8_t i;
     if (s_ban_frames < s_ban_total) {
-        uint8_t on = ((uint8_t)(s_ban_frames % 10u) < 5u) ? 1u : 0u;
-        fill_all_zones(on ? s_ban_r : 0u, on ? s_ban_g : 0u, on ? s_ban_b : 0u);
+        uint8_t f = s_ban_frames;
+        while (f >= 10u) {
+            f = (uint8_t)(f - 10u);
+        }
+        if (f < 5u) {
+            g_rgb_r = s_ban_r;
+            g_rgb_g = s_ban_g;
+            g_rgb_b = s_ban_b;
+            fill_zones_from_globals();
+        } else {
+            clear_all_zones();
+        }
         return;
     }
     if (s_prev_frames > 0u && s_prev_zone < CHIMERA_RGB_ZONES) {
@@ -241,7 +278,7 @@ static void rgb_compute_frame(void)
     uint8_t i, br, tri;
 
     if (g_rgb_cfg.muted || g_rgb_cfg.mode == RGB_MODE_OFF || g_rgb_cfg.brightness == 0u) {
-        fill_all_zones(0u, 0u, 0u);
+        clear_all_zones();
         keepawake_apply_rgb_overlay();
         rgb_apply_feedback_overlays();
         return;
@@ -265,25 +302,22 @@ static void rgb_compute_frame(void)
         g_rgb_g = g_rgb_cfg.static_g;
         g_rgb_b = g_rgb_cfg.static_b;
         scale_rgb_globals(br);
-        fill_all_zones(g_rgb_r, g_rgb_g, g_rgb_b);
+        fill_zones_from_globals();
         break;
 
     case RGB_MODE_BREATHE:
         tri = (s_anim_phase & 0x80u) ? (uint8_t)(255u - ((s_anim_phase & 0x7Fu) << 1))
                                      : (uint8_t)((s_anim_phase & 0x7Fu) << 1);
-        g_rgb_r = g_rgb_cfg.static_r;
-        g_rgb_g = g_rgb_cfg.static_g;
-        g_rgb_b = g_rgb_cfg.static_b;
-        scale_rgb_globals(br);
-        fill_all_zones((uint8_t)(((uint16_t)g_rgb_r * tri) >> 8),
-                       (uint8_t)(((uint16_t)g_rgb_g * tri) >> 8),
-                       (uint8_t)(((uint16_t)g_rgb_b * tri) >> 8));
+        g_rgb_r = mul8_hi(scale_u8(g_rgb_cfg.static_r, br), tri);
+        g_rgb_g = mul8_hi(scale_u8(g_rgb_cfg.static_g, br), tri);
+        g_rgb_b = mul8_hi(scale_u8(g_rgb_cfg.static_b, br), tri);
+        fill_zones_from_globals();
         break;
 
     case RGB_MODE_SPECTRUM:
         color_wheel_load(s_anim_phase);
         scale_rgb_globals(br);
-        fill_all_zones(g_rgb_r, g_rgb_g, g_rgb_b);
+        fill_zones_from_globals();
         break;
 
     case RGB_MODE_CUSTOM:
@@ -545,5 +579,5 @@ void rgb_edit_zone_cycle_color(void)
     g_custom_g[g_rgb_edit_zone] = g_rgb_g;
     g_custom_b[g_rgb_edit_zone] = g_rgb_b;
     nvm_mark_dirty((uint8_t)(NVM_DIRTY_SETTINGS | NVM_DIRTY_ZONES));
-    rgb_preview_zone(g_rgb_edit_zone, g_rgb_r, g_rgb_g, g_rgb_b);
+    rgb_preview_zone_g(g_rgb_edit_zone);
 }

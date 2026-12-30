@@ -42,11 +42,10 @@ static uint8_t norm_numpad_main(uint8_t v)
 
 static uint8_t calc_pwd_checksum(uint8_t len, const __xdata uint8_t *buf)
 {
-    uint8_t i;
-    uint8_t acc = (uint8_t)(0x5Au ^ len);
-    for (i = 0u; i < SECURITY_PWD_MAX; i++) {
+    uint8_t i, k = 7u, acc = (uint8_t)(0x5Au ^ len);
+    for (i = 0u; i < SECURITY_PWD_MAX; i++, k = (uint8_t)(k + 13u)) {
         uint8_t v = (i < len) ? buf[i] : 0u;
-        acc = (uint8_t)((acc + v) ^ (uint8_t)(i * 13u + 7u));
+        acc = (uint8_t)((acc + v) ^ k);
     }
     return acc;
 }
@@ -201,7 +200,7 @@ void security_lock_now(void)
 {
     if (g_sec_pwd_len == 0u) {
         /* Prevent accidental lockout when no password has been configured yet */
-        rgb_flash_banner(255u, 160u, 0u, 2u);
+        rgb_banner(RGB_BAN(RGB_BAN_AMBER, 2u));
         return;
     }
     typer_abort();
@@ -219,10 +218,10 @@ void security_lock_now(void)
 
     g_kbd_locked = 1u;
     nvm_write_journal_only();
-    rgb_flash_banner(255u, 0u, 0u, 1u);
+    rgb_banner(RGB_BAN(RGB_BAN_RED, 1u));
 }
 
-void security_start_pwd_record(void)
+static void enter_sec_rec(uint8_t mode, uint8_t ban)
 {
     if (g_kbd_locked) {
         return;
@@ -232,21 +231,18 @@ void security_start_pwd_record(void)
     usb_release_all_hid();
     s_try_len      = 0u;
     s_blink_ms     = 0u;
-    g_sec_rec_mode = SEC_REC_PWD;
-    rgb_flash_banner(180u, 0u, 255u, 1u); /* Purple = Type new password + Enter */
+    g_sec_rec_mode = mode;
+    rgb_banner(ban);
+}
+
+void security_start_pwd_record(void)
+{
+    enter_sec_rec(SEC_REC_PWD, RGB_BAN(RGB_BAN_PURPLE, 1u));
 }
 
 void security_start_key_pick(void)
 {
-    if (g_kbd_locked) {
-        return;
-    }
-    typer_abort();
-    macro_cancel_record();
-    usb_release_all_hid();
-    s_blink_ms     = 0u;
-    g_sec_rec_mode = SEC_REC_PICK_KEY;
-    rgb_flash_banner(0u, 220u, 255u, 1u); /* Cyan = Press desired Lock Key (Esc clears) */
+    enter_sec_rec(SEC_REC_PICK_KEY, RGB_BAN(RGB_BAN_CYAN, 1u));
 }
 
 void security_on_rec_key(uint8_t slot, uint8_t kc, uint8_t fn_down)
@@ -262,12 +258,12 @@ void security_on_rec_key(uint8_t slot, uint8_t kc, uint8_t fn_down)
             g_sec_lock_use_fn = 0u;
             g_sec_rec_mode    = SEC_REC_NONE;
             nvm_mark_dirty(NVM_DIRTY_SETTINGS);
-            rgb_flash_banner(255u, 160u, 0u, 2u);
+            rgb_banner(RGB_BAN(RGB_BAN_AMBER, 2u));
             return;
         }
         /* Do not allow binding Fn+S / Fn+R / Fn+= / Fn+- as Lock Key */
         if (fn_down && (kc == 0x16u || kc == 0x15u || kc == 0x2Eu || kc == 0x2Du || kc == 0x2Bu)) {
-            rgb_flash_banner(255u, 0u, 0u, 2u);
+            rgb_banner(RGB_BAN(RGB_BAN_RED, 2u));
             g_sec_rec_mode = SEC_REC_NONE;
             return;
         }
@@ -275,7 +271,7 @@ void security_on_rec_key(uint8_t slot, uint8_t kc, uint8_t fn_down)
         g_sec_lock_use_fn = fn_down ? 1u : 0u;
         g_sec_rec_mode    = SEC_REC_NONE;
         nvm_mark_dirty(NVM_DIRTY_SETTINGS);
-        rgb_flash_banner(0u, 255u, 40u, 2u);
+        rgb_banner(RGB_BAN(RGB_BAN_GREEN, 2u));
         return;
     }
 
@@ -286,7 +282,7 @@ void security_on_rec_key(uint8_t slot, uint8_t kc, uint8_t fn_down)
         if (kc == 0x29u) { /* Escape cancels password recording */
             g_sec_rec_mode = SEC_REC_NONE;
             s_try_len      = 0u;
-            rgb_flash_banner(255u, 160u, 0u, 1u);
+            rgb_banner(RGB_BAN(RGB_BAN_AMBER, 1u));
             return;
         }
         if (kc == 0x2Au) { /* Backspace removes last key */
@@ -303,11 +299,7 @@ void security_on_rec_key(uint8_t slot, uint8_t kc, uint8_t fn_down)
             s_try_len      = 0u;
             g_sec_rec_mode = SEC_REC_NONE;
             nvm_mark_dirty((uint8_t)(NVM_DIRTY_PASSWORD | NVM_DIRTY_SETTINGS));
-            if (g_sec_pwd_len > 0u) {
-                rgb_flash_banner(0u, 255u, 40u, 2u);  /* Green x2 = Password set! */
-            } else {
-                rgb_flash_banner(255u, 160u, 0u, 2u); /* Amber x2 = Password cleared! */
-            }
+            rgb_banner(g_sec_pwd_len ? RGB_BAN(RGB_BAN_GREEN, 2u) : RGB_BAN(RGB_BAN_AMBER, 2u));
             return;
         }
         if (kc < 0x04u || kc >= 0xE0u) {
@@ -318,7 +310,7 @@ void security_on_rec_key(uint8_t slot, uint8_t kc, uint8_t fn_down)
             s_try_kc[s_try_len++] = kc;
             rgb_preview_zone((uint8_t)(s_try_len % CHIMERA_RGB_ZONES), 180u, 0u, 255u);
         } else {
-            rgb_flash_banner(255u, 0u, 0u, 1u);
+            rgb_banner(RGB_BAN(RGB_BAN_RED, 1u));
         }
     }
 }
@@ -356,10 +348,10 @@ void security_on_locked_key(uint8_t kc)
             /* Correct password: show all RGB Green, stop 3-LED blink, persist unlocked! */
             g_kbd_locked = 0u;
             nvm_write_journal_only();
-            rgb_flash_banner(0u, 255u, 40u, 3u);
+            rgb_banner(RGB_BAN(RGB_BAN_GREEN, 3u));
         } else {
             /* Wrong password: show all RGB Red, keep 3 LEDs flashing! */
-            rgb_flash_banner(255u, 0u, 0u, 3u);
+            rgb_banner(RGB_BAN(RGB_BAN_RED, 3u));
         }
         return;
     }

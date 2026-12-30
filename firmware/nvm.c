@@ -22,10 +22,9 @@ static __xdata uint8_t s_rec_buf[FLASH_JOURNAL_SLOT_SIZE];
 
 static uint8_t calc_rec_checksum(const __xdata uint8_t *buf)
 {
-    uint8_t i;
-    uint8_t acc = 0x3Cu;
-    for (i = 0u; i < 31u; i++) {
-        acc = (uint8_t)((acc + buf[i]) ^ (uint8_t)(i * 17u));
+    uint8_t i, k = 0u, acc = 0x3Cu;
+    for (i = 0u; i < 31u; i++, k = (uint8_t)(k + 17u)) {
+        acc = (uint8_t)((acc + buf[i]) ^ k);
     }
     return acc;
 }
@@ -33,14 +32,13 @@ static uint8_t calc_rec_checksum(const __xdata uint8_t *buf)
 static uint8_t is_code_slot_valid(uint16_t addr)
 {
     const __code uint8_t *p = (const __code uint8_t *)addr;
-    uint8_t i;
-    uint8_t acc = 0x3Cu;
+    uint8_t i, k = 0u, acc = 0x3Cu;
 
     if (p[0] != 0xA5u || p[1] != 0x5Au) {
         return 0u;
     }
-    for (i = 0u; i < 31u; i++) {
-        acc = (uint8_t)((acc + p[i]) ^ (uint8_t)(i * 17u));
+    for (i = 0u; i < 31u; i++, k = (uint8_t)(k + 17u)) {
+        acc = (uint8_t)((acc + p[i]) ^ k);
     }
     return (acc == p[31]) ? 1u : 0u;
 }
@@ -171,7 +169,7 @@ void nvm_reload_all(void)
         apply_journal_slot(g_nvm_active_slot);
     }
     g_nvm_dirty = 0u;
-    rgb_flash_banner(0u, 220u, 255u, 2u); /* Cyan x2 = Reloaded from EEPROM */
+    rgb_banner(RGB_BAN(RGB_BAN_CYAN, 2u)); /* Cyan x2 = Reloaded from EEPROM */
 }
 
 void nvm_write_journal_only(void)
@@ -202,14 +200,8 @@ void nvm_write_journal_only(void)
     pack_current_settings(next_gen);
 
     target_slot = (g_nvm_active_slot == 0xFFu) ? 0u : (uint8_t)(g_nvm_active_slot + 1u);
-    if (target_slot >= FLASH_JOURNAL_SLOTS) {
-        ssp_erase_sector(FLASH_JOURNAL_SECTOR_0);
-        ssp_erase_sector(FLASH_JOURNAL_SECTOR_1);
-        target_slot = 0u;
-    }
-
     addr = (uint16_t)(FLASH_JOURNAL_ADDR + (uint16_t)target_slot * FLASH_JOURNAL_SLOT_SIZE);
-    if (!is_code_slot_erased(addr)) {
+    if (target_slot >= FLASH_JOURNAL_SLOTS || !is_code_slot_erased(addr)) {
         ssp_erase_sector(FLASH_JOURNAL_SECTOR_0);
         ssp_erase_sector(FLASH_JOURNAL_SECTOR_1);
         target_slot = 0u;
@@ -240,5 +232,5 @@ void nvm_save_all(void)
     rgb_save_custom_zones_to_flash(); /* Also commits Password Vault @ 0x6C80 */
     nvm_write_journal_only();
 
-    rgb_flash_banner(0u, 255u, 60u, 2u); /* Bright Green x2 = All Saved to EEPROM */
+    rgb_banner(RGB_BAN(RGB_BAN_GREEN, 2u)); /* Bright Green x2 = All Saved to EEPROM */
 }
