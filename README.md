@@ -168,6 +168,21 @@ python3 gui/chimera_km7_ui.py --cli set --mouse on --mouse-step 200 --save
 python3 gui/chimera_km7_ui.py --cli reload
 ```
 
+## Native OpenRGB `1.1` Integration ([`openrgb/`](openrgb/README.md))
+
+Native C++ upstream OpenRGB `1.1` controller patch (`Controllers/HYTEKeyboardController/`, `USB VID:PID 3402:0301`, `Interface 1`, `Usage 0xFF00:0x0001`, Feature Report `0x08`) supporting **both** GPLv3 (`v2.4+` / `v2.5.3`) and Stock OEM firmware—with **zero modifications** needed to `v2.5.3` firmware or WebHID Studio:
+
+- **9 RGB Modes & `2 × 12` Physical Serpentine Matrix:** `Direct` (50 Hz software streaming with zero Flash wear), `Custom`, `Rainbow Wave`, `Static`, `Breathing`, `Spectrum Cycle`, `Reactive Ripple`, `Thermal Heatmap`, and `Off`, mapped onto the webcam-calibrated `2 × 12` physical grid so 2D OpenRGB spatial effects sweep in true physical left-to-right / top-to-bottom coordinates.
+- **Software Profiles & Hardware `"Save To Device"` (`0xB2`):** Supports OpenRGB `--save-profile` / `--profile` JSON profiles as well as `DeviceSaveMode()` (`Save To Device` button $\rightarrow$ `SH68F903A` EEPROM commit with Green ×2 confirmation blink), plus non-blanking startup `0xA2` 24-zone palette readback and Linux `/dev/hidraw*` + Windows `Col04`/`Col06` multi-collection deduplication.
+
+```bash
+./openrgb/build_openrgb.sh                              # Clone OpenRGB 1.1, apply patch & build
+../openrgb_src/build/openrgb --noautoconnect --list-detailed
+../openrgb_src/build/openrgb                            # Launch OpenRGB Qt6 GUI
+```
+
+See **[`openrgb/README.md`](openrgb/README.md)** and **[`openrgb/0001-Add-iBUYPOWER-HYTE-Chimera-KM7-0x3402-0x0301-support.patch`](openrgb/0001-Add-iBUYPOWER-HYTE-Chimera-KM7-0x3402-0x0301-support.patch)** for full details.
+
 ## Hardware Architecture, Lessons Learned & AI / Developer Handover
 
 Developing new features or porting another coding AI agent onto this codebase? Start with:
